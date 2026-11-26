@@ -1,0 +1,391 @@
+// quay 是本地行情策略研究与模拟回测工具，位于 VoyageFeed 的下游。
+// 本文件承载顶层分发、各子命令参数契约校验与退出码；sample 与 validate
+// 在 S1 落地，backtest 在 S2 落地（流程见 backtest.go），fetch 与 paper 仍为存根。
+package main
+
+import (
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+
+	"example.com/quay/internal/dataset"
+	"example.com/quay/internal/domain"
+	"example.com/quay/internal/report"
+)
+
+const (
+	appName       = "quay"
+	appVersion    = "v0.1.0"
+	schemaVersion = "1"
+)
+
+func versionLine() string {
+	return fmt.Sprintf("%s %s schema=%s", appName, appVersion, schemaVersion)
+}
+
+const topLevelUsage = `quay 是本地行情策略研究与模拟回测工具（位于 VoyageFeed 下游）。
+
+用法:
+  quay <command> [flags]
+
+命令:
+  sample     生成内置五根 K 线黄金样本数据集
+  validate   校验数据集的元数据、CSV 内容与指纹
+  fetch      从 OKX 或 VoyageFeed 拉取历史 1m K 线
+  backtest   对数据集或实时录制会话运行回测，输出明细与报告
+  paper      连接 OKX 实时行情进行模拟交易
+  version    打印版本信息
+
+示例:
+  quay sample --out out/golden-data
+  quay validate --dataset out/golden-data
+  quay backtest --dataset out/golden-data --config testdata/golden/sma-settings.json --out out/sma-run
+
+运行 "quay <command> --help" 查看各命令参数。
+`
+
+func main() {
+	os.Exit(run(os.Stdout, os.Stderr, os.Args[1:]))
+}
+
+func run(stdout, stderr io.Writer, args []string) int {
+	if len(args) == 0 {
+		fmt.Fprint(stderr, topLevelUsage)
+		return 2
+	}
+	switch args[0] {
+	case "-h", "--help":
+		fmt.Fprint(stdout, topLevelUsage)
+		return 0
+	case "version":
+		return runVersion(stdout, stderr, args[1:])
+	case "sample":
+		return runSample(stdout, stderr, args[1:])
+	case "validate":
+		return runValidate(stdout, stderr, args[1:])
+	case "fetch":
+		return runFetch(stdout, stderr, args[1:])
+	case "backtest":
+		return runBacktest(stdout, stderr, args[1:])
+	case "paper":
+		return runPaper(stdout, stderr, args[1:])
+	}
+	if strings.HasPrefix(args[0], "-") {
+		fmt.Fprintf(stderr, "quay: 未知的选项 %q\n运行 'quay --help' 查看用法。\n", args[0])
+		return 2
+	}
+	fmt.Fprintf(stderr, "quay: 未知的命令 %q\n运行 'quay --help' 查看用法。\n", args[0])
+	return 2
+}
+
+func runVersion(stdout, stderr io.Writer, args []string) int {
+	if len(args) > 0 {
+		fmt.Fprintf(stderr, "quay version: 未知的参数 %q\n运行 'quay --help' 查看用法。\n", args[0])
+		return 2
+	}
+	fmt.Fprintln(stdout, versionLine())
+	return 0
+}
+
+// newQuietFlagSet 建立静音的 FlagSet：包内错误输出全部丢弃，
+// 错误信息从 Parse 返回值取得，usage 由本包按场景输出。
+func newQuietFlagSet(name string) *flag.FlagSet {
+	fs := flag.NewFlagSet(name, flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	return fs
+}
+
+// wasSet 报告名为 name 的 flag 是否在本次命令行中显式出现。
+func wasSet(fs *flag.FlagSet, name string) bool {
+	set := false
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == name {
+			set = true
+		}
+	})
+	return set
+}
+
+// rejectPositional 在子命令收到多余位置参数时报错并返回退出码 2，
+// 其余情况返回 0。
+func rejectPositional(cmd string, fs *flag.FlagSet, stderr io.Writer) int {
+	if extra := fs.Args(); len(extra) > 0 {
+		fmt.Fprintf(stderr, "quay %s: 未知的参数 %q\n运行 'quay %s --help' 查看用法。\n", cmd, extra[0], cmd)
+		return 2
+	}
+	return 0
+}
+
+func writeCommandUsage(w io.Writer, name, desc string, fs *flag.FlagSet) {
+	fmt.Fprintf(w, "用法: quay %s [flags]\n\n%s\n\n参数:\n", name, desc)
+	fs.SetOutput(w)
+	fs.PrintDefaults()
+}
+
+// parseTimeArg 校验 RFC3339 UTC 且对齐分钟的时刻参数，失败时返回带原因的错误。
+func parseTimeArg(name, value string) (time.Time, error) {
+	t, err := time.Parse(time.RFC3339, value)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("%s 不是有效的 RFC3339 时间（示例 2025-01-01T00:00:00Z）: %q", name, value)
+	}
+	if _, off := t.Zone(); off != 0 {
+		return time.Time{}, fmt.Errorf("%s 须为 UTC（以 Z 或 +00:00 结尾）: %s", name, value)
+	}
+	if t.Second() != 0 || t.Nanosecond() != 0 {
+		return time.Time{}, fmt.Errorf("%s 须对齐分钟（秒与更小单位为零）: %s", name, value)
+	}
+	return t, nil
+}
+
+// parseLastMinutes 校验 <N>m 形式的正整数分钟参数。
+func parseLastMinutes(s string) (int, bool) {
+	if len(s) < 2 || s[len(s)-1] != 'm' {
+		return 0, false
+	}
+	digits := s[:len(s)-1]
+	for _, c := range digits {
+		if c < '0' || c > '9' {
+			return 0, false
+		}
+	}
+	n, err := strconv.Atoi(digits)
+	if err != nil || n < 1 {
+		return 0, false
+	}
+	return n, true
+}
+
+func runSample(stdout, stderr io.Writer, args []string) int {
+	fs := newQuietFlagSet("sample")
+	out := fs.String("out", "", "输出目录（必填），独占创建，父目录须先存在")
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			writeCommandUsage(stdout, "sample", "生成内置五根 K 线黄金样本数据集。", fs)
+			return 0
+		}
+		fmt.Fprintf(stderr, "quay sample: %v\n运行 'quay sample --help' 查看用法。\n", err)
+		return 2
+	}
+	if code := rejectPositional("sample", fs, stderr); code != 0 {
+		return code
+	}
+	if *out == "" {
+		fmt.Fprintln(stderr, "quay sample: 缺少必填参数 --out\n运行 'quay sample --help' 查看用法。")
+		return 2
+	}
+	if err := dataset.CreateSample(*out); err != nil {
+		fmt.Fprintf(stderr, "quay sample: %v\n", err)
+		return domain.ExitCodeOf(err)
+	}
+	meta := dataset.SampleMetadata()
+	fmt.Fprintf(stdout, "created %s rows=%d source=%s\n", *out, meta.RowCount, meta.Source)
+	return 0
+}
+
+func runValidate(stdout, stderr io.Writer, args []string) int {
+	fs := newQuietFlagSet("validate")
+	dir := fs.String("dataset", "", "数据集目录（必填），含 dataset.json 与 bars.csv")
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			writeCommandUsage(stdout, "validate", "校验数据集的元数据、CSV 内容与指纹。", fs)
+			return 0
+		}
+		fmt.Fprintf(stderr, "quay validate: %v\n运行 'quay validate --help' 查看用法。\n", err)
+		return 2
+	}
+	if code := rejectPositional("validate", fs, stderr); code != 0 {
+		return code
+	}
+	if *dir == "" {
+		fmt.Fprintln(stderr, "quay validate: 缺少必填参数 --dataset\n运行 'quay validate --help' 查看用法。")
+		return 2
+	}
+	ds, err := dataset.Load(*dir)
+	if err != nil {
+		fmt.Fprintf(stderr, "quay validate: %v\n", err)
+		return domain.ExitCodeOf(err)
+	}
+	missing := dataset.CountMissing(ds.Meta.FromMS, ds.Meta.ToMS, ds.Bars)
+	fmt.Fprintf(stdout, "ok rows=%d missing=%d source=%s\n", len(ds.Bars), missing, ds.Meta.Source)
+	return 0
+}
+
+func runFetch(stdout, stderr io.Writer, args []string) int {
+	fs := newQuietFlagSet("fetch")
+	source := fs.String("source", "", "数据源（必填）：okx 或 voyagefeed")
+	from := fs.String("from", "", "起始时刻（必填于 okx 或与 --last 二选一于 voyagefeed），RFC3339 UTC 且对齐分钟，如 2025-01-01T00:00:00Z")
+	to := fs.String("to", "", "结束时刻（开区间端点，同 --from 的格式要求），须晚于 --from")
+	out := fs.String("out", "", "输出目录（必填），独占创建，父目录须先存在")
+	market := fs.String("market", "", "市场 ID（voyagefeed 必填，如 one-piece-dev）")
+	instrument := fs.String("instrument", "", "标的代码（voyagefeed 必填）")
+	last := fs.String("last", "", "最近区间（仅 voyagefeed，替代 --from/--to），<N>m 形式且 N 为正整数，如 30m")
+	fs.String("base-url", "", "API 基址（可选，仅协议与主机端口，路径由适配器追加；默认按 --source：okx 为 https://openapi.okx.com，voyagefeed 为 http://127.0.0.1:8787）")
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			writeCommandUsage(stdout, "fetch", "从 OKX 或 VoyageFeed 拉取历史 1m K 线并规范化为数据集。", fs)
+			return 0
+		}
+		fmt.Fprintf(stderr, "quay fetch: %v\n运行 'quay fetch --help' 查看用法。\n", err)
+		return 2
+	}
+	if code := rejectPositional("fetch", fs, stderr); code != 0 {
+		return code
+	}
+	fail := func(format string, a ...any) int {
+		fmt.Fprintf(stderr, "quay fetch: "+format+"\n运行 'quay fetch --help' 查看用法。\n", a...)
+		return 2
+	}
+	switch *source {
+	case "okx", "voyagefeed":
+	default:
+		if *source == "" {
+			return fail("缺少必填参数 --source（okx 或 voyagefeed）")
+		}
+		return fail("--source 须为 okx 或 voyagefeed，得到 %q", *source)
+	}
+	if *out == "" {
+		return fail("缺少必填参数 --out")
+	}
+	if *source == "okx" {
+		for _, name := range []string{"last", "market", "instrument"} {
+			if wasSet(fs, name) {
+				return fail("--source okx 不支持 --%s（该参数属于 voyagefeed）", name)
+			}
+		}
+		if *from == "" {
+			return fail("缺少必填参数 --from")
+		}
+		if *to == "" {
+			return fail("缺少必填参数 --to")
+		}
+	} else {
+		if *market == "" {
+			return fail("缺少必填参数 --market")
+		}
+		if *instrument == "" {
+			return fail("缺少必填参数 --instrument")
+		}
+		hasRange := *from != "" || *to != ""
+		if hasRange && *last != "" {
+			return fail("--last 与 --from/--to 互斥，只能提供其一")
+		}
+		if !hasRange && *last == "" {
+			return fail("时间范围须提供 --from/--to 或 --last 之一")
+		}
+		if *from == "" && *to != "" {
+			return fail("--from 与 --to 须成对提供")
+		}
+		if *from != "" && *to == "" {
+			return fail("--from 与 --to 须成对提供")
+		}
+		if *last != "" {
+			if _, ok := parseLastMinutes(*last); !ok {
+				return fail("--last 须为 <N>m 形式且 N 为正整数（如 30m），得到 %q", *last)
+			}
+		}
+	}
+	var fromT, toT time.Time
+	if *from != "" {
+		var err error
+		if fromT, err = parseTimeArg("--from", *from); err != nil {
+			return fail("%v", err)
+		}
+		if toT, err = parseTimeArg("--to", *to); err != nil {
+			return fail("%v", err)
+		}
+		if !fromT.Before(toT) {
+			return fail("--from 须早于 --to")
+		}
+	}
+	fmt.Fprintln(stderr, "quay fetch: not implemented yet (planned in S4 for okx, S5 for voyagefeed)")
+	return 4
+}
+
+func runBacktest(stdout, stderr io.Writer, args []string) int {
+	fs := newQuietFlagSet("backtest")
+	out := fs.String("out", "", "输出目录（必填），独占创建，父目录须先存在；写入 run.json、signals.csv、orders.csv、fills.csv、equity.csv、report.html、summary.json")
+	dir := fs.String("dataset", "", "输入数据集目录（与 --capture 二选一；使用时须给 --config）")
+	capture := fs.String("capture", "", "实时录制会话的 capture 目录（本版本尚未实现，计划 S6；与 --dataset 二选一）")
+	config := fs.String("config", "", "settings.json 配置文件路径（--dataset 方式必填）")
+	signals := fs.String("signals", "", "外部目标仓位 CSV 路径（mode=signals 时必填，mode=strategy 时不得提供）；输入表头为 source,id,market,instrument,event_time_ms,available_at_ms,target_base")
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			writeCommandUsage(stdout, "backtest", "对数据集运行回测，输出逐笔明细、运行记录与离线 HTML 报告。", fs)
+			return 0
+		}
+		fmt.Fprintf(stderr, "quay backtest: %v\n运行 'quay backtest --help' 查看用法。\n", err)
+		return 2
+	}
+	if code := rejectPositional("backtest", fs, stderr); code != 0 {
+		return code
+	}
+	fail := func(format string, a ...any) int {
+		fmt.Fprintf(stderr, "quay backtest: "+format+"\n运行 'quay backtest --help' 查看用法。\n", a...)
+		return 2
+	}
+	if *out == "" {
+		return fail("缺少必填参数 --out")
+	}
+	if *dir != "" && *capture != "" {
+		return fail("--dataset 与 --capture 只能提供其一")
+	}
+	if *dir == "" && *capture == "" {
+		return fail("须提供 --dataset 或 --capture 之一")
+	}
+	if *dir != "" && *config == "" {
+		return fail("使用 --dataset 时缺少必填参数 --config")
+	}
+	if *capture != "" {
+		// 录制回放计划在 S6 实现；这里不读文件、不建目录。
+		fmt.Fprintln(stderr, "quay backtest: not implemented yet (--capture replay planned in S6; use --dataset)")
+		return 4
+	}
+	line, err := runBacktestWith(backtestInput{
+		out: *out, datasetDir: *dir, configPath: *config, signalsPath: *signals, fs: report.OSFS{},
+	})
+	if err != nil {
+		backtestFailure(stderr, err)
+		return domain.ExitCodeOf(err)
+	}
+	fmt.Fprintln(stdout, line)
+	return 0
+}
+
+func runPaper(stdout, stderr io.Writer, args []string) int {
+	fs := newQuietFlagSet("paper")
+	config := fs.String("config", "", "settings.json 配置文件路径（必填，只运行 BTC-USDT 的内置策略）")
+	out := fs.String("out", "", "输出目录（必填），独占创建，父目录须先存在")
+	maxBars := fs.Int("max-bars", 0, "收到并处理的确认 K 线数量上限（默认 0 表示不限制，须为 0 或正整数）")
+	fs.String("ws-url", "wss://ws.okx.com/ws/v5/business", "OKX WebSocket 端点（完整 wss 地址）")
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			writeCommandUsage(stdout, "paper", "连接 OKX 实时行情进行模拟交易并录制可回放会话。", fs)
+			return 0
+		}
+		fmt.Fprintf(stderr, "quay paper: %v\n运行 'quay paper --help' 查看用法。\n", err)
+		return 2
+	}
+	if code := rejectPositional("paper", fs, stderr); code != 0 {
+		return code
+	}
+	fail := func(format string, a ...any) int {
+		fmt.Fprintf(stderr, "quay paper: "+format+"\n运行 'quay paper --help' 查看用法。\n", a...)
+		return 2
+	}
+	if *config == "" {
+		return fail("缺少必填参数 --config")
+	}
+	if *out == "" {
+		return fail("缺少必填参数 --out")
+	}
+	if *maxBars < 0 {
+		return fail("--max-bars 须为 0 或正整数，得到 %d", *maxBars)
+	}
+	fmt.Fprintln(stderr, "quay paper: not implemented yet (planned in S6)")
+	return 4
+}

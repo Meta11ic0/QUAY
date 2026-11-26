@@ -1,0 +1,3 @@
+source,id,market,instrument,event_time_ms,available_at_ms,target_base
+fixture,buy-1,fixture-spot,BTC-USDT,1735689660000,1735689660000,1.00000000
+fixture,sell-1,fixture-spot,BTC-USDT,1735689780000,1735689780000,0.00000000

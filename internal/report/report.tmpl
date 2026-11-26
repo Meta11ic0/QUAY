@@ -1,0 +1,146 @@
+{{define "table"}}{{if .Rows}}{{if .Long}}<details class="fold"><summary>{{.Caption}}共 {{.Count}} 行，已折叠，点击展开（明细同时见 CSV）</summary>
+{{template "rows" .}}</details>{{else}}{{template "rows" .}}{{end}}{{else}}<p class="muted">{{.Empty}}</p>{{end}}{{end}}{{define "rows"}}<table id="{{.ID}}">
+<caption>{{.Caption}}（{{.Count}} 行）</caption>
+<thead><tr>{{range .Headers}}<th scope="col">{{.}}</th>{{end}}</tr></thead>
+<tbody>
+{{range .Rows}}<tr>{{range .}}<td>{{.}}</td>{{end}}</tr>
+{{end}}</tbody>
+</table>{{end}}{{define "marker"}}{{if .Thin}}<rect class="{{.Class}} tick" x="{{.X}}" y="{{.Y}}" width="{{.W}}" height="{{.H}}" data-kind="{{.Kind}}"{{with .Source}} data-source="{{.}}"{{end}}{{with .ID}} data-id="{{.}}"{{end}} data-pos="{{.Pos}}" data-t="{{.T}}"{{if .Count}} data-count="{{.Count}}"{{end}}{{with .Side}} data-side="{{.}}"{{end}}>{{with .Title}}<title>{{.}}</title>{{end}}</rect>{{else}}<circle class="{{.Class}}" cx="{{.X}}" cy="{{.Y}}" r="{{.R}}" data-kind="{{.Kind}}"{{with .Source}} data-source="{{.}}"{{end}}{{with .ID}} data-id="{{.}}"{{end}} data-pos="{{.Pos}}" data-t="{{.T}}"{{if .Count}} data-count="{{.Count}}"{{end}}{{with .Side}} data-side="{{.}}"{{end}}>{{with .Title}}<title>{{.}}</title>{{end}}</circle>{{end}}{{end}}{{define "gaps"}}<table id="gaps">
+<caption>缺口明细（{{.GapCount}} 段，共 {{.GapTotal}} 根）</caption>
+<thead><tr><th scope="col">起点（UTC）</th><th scope="col">终点（UTC，不含）</th><th scope="col">缺失根数</th></tr></thead>
+<tbody>{{range .GapRows}}<tr><td>{{.Start}}</td><td>{{.End}}</td><td class="num">{{.Minutes}}</td></tr>
+{{end}}</tbody>
+</table>{{end}}<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>{{.Title}}</title>
+<style>
+body{font-family:"Segoe UI","PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif;color:#1f2328;margin:24px;line-height:1.55;font-size:14px}
+h1{font-size:20px;margin:0 0 4px}
+h2{font-size:16px;margin:28px 0 8px}
+h3{font-size:14px;margin:16px 0 6px}
+p{margin:4px 0}
+.muted{color:#59636e}
+.scroll{overflow-x:auto;margin:8px 0;padding-bottom:4px}
+table{border-collapse:collapse;font-size:13px}
+caption{text-align:left;font-weight:600;padding:4px 0}
+th,td{border:1px solid #d1d9e0;padding:3px 9px;text-align:left;white-space:nowrap}
+td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+td.wrap{white-space:normal;min-width:260px;overflow-wrap:anywhere}
+.anomalies{color:#9a6700;margin:4px 0;padding-left:20px}
+.notes{margin:4px 0;padding-left:20px;color:#59636e}
+.legend{margin:4px 0;font-size:13px}
+.legend-title{font-weight:600}
+.legend .item{margin-right:18px;white-space:nowrap}
+.sw{display:inline-block;width:10px;height:10px;margin-right:5px;border-radius:2px;vertical-align:-1px;background:var(--c)}
+.sw.baseline{background:transparent;height:0;border-top:2px dashed var(--c);border-radius:0;vertical-align:3px}
+svg{display:block;margin:6px 0}
+svg text{font-size:11px;fill:#59636e}
+svg .ctitle{font-size:12px;fill:#1f2328}
+.frame{fill:none;stroke:#d1d9e0}
+.band{--c:#f0b429;fill:#fff1c2;stroke:#e6c45a}
+.grid{stroke:#eceef1}
+.baseline{--c:#57606a;stroke:#57606a;stroke-dasharray:4 3}
+.candle .wick{stroke:#57606a}
+.candle .up{fill:#1a7f37}
+.up{--c:#1a7f37}
+.down{--c:#cf222e}
+.candle .down{fill:#cf222e}
+.close{--c:#0969da}
+.equity{--c:#0969da}
+.close,.equity{fill:none;stroke:#0969da;stroke-width:1.5}
+.drawdown{--c:#cf222e}
+.drawdown{fill:none;stroke:#cf222e;stroke-width:1.5}
+.step{--c:#8250df}
+.step{fill:none;stroke:#8250df;stroke-width:1}
+.d-close,.d-equity{fill:#0969da}
+.d-drawdown{fill:#cf222e}
+.d-step{fill:#8250df}
+.sig-accepted{--c:#0969da}
+.sig-unchanged{--c:#8c959f}
+.sig-ignored{--c:#bf8700}
+.sig-rejected{--c:#cf222e}
+.sig-gap_skipped{--c:#8250df}
+.sig-accepted,.sig-unchanged,.sig-ignored,.sig-rejected,.sig-gap_skipped{fill:var(--c)}
+.fill-buy{--c:#1a7f37}
+.fill-sell{--c:#cf222e}
+.fill-buy,.fill-sell{fill:var(--c);stroke:#ffffff}
+.maxdd{--c:#cf222e}
+.maxdd{fill:#cf222e;stroke:#ffffff}
+.hover{fill:#000000;fill-opacity:0}
+details summary{cursor:pointer;color:#0969da}
+</style>
+</head>
+<body>
+<h1>{{.Title}}</h1>
+<p id="identity">{{range $i, $part := .Parts}}{{if $i}} · {{end}}<span>{{$part}}</span>{{end}}</p>
+<h2>摘要</h2>
+<div class="scroll">
+<table id="summary">
+<caption>运行摘要</caption>
+<tbody>
+{{range .Numbers}}<tr><th scope="row">{{.Label}}</th><td class="num">{{.Value}}</td><td>{{.Unit}}</td></tr>
+{{end}}</tbody>
+</table>
+</div>
+{{if .Anomalies}}<ul class="anomalies">
+{{range .Anomalies}}<li>{{.}}</li>
+{{end}}</ul>
+{{end}}<h2>图表</h2>
+<p class="muted">{{.Hint}}</p>
+<div class="scroll">
+{{range $c := .Charts}}<svg id="chart-{{.Kind}}" xmlns="http://www.w3.org/2000/svg" width="{{.Width}}" height="{{.Height}}" viewBox="0 0 {{.Width}} {{.Height}}">
+<title>{{.Title}}</title>
+<text class="ctitle" x="{{.PlotX}}" y="16">{{.Title}}</text>
+<rect class="frame" x="{{.PlotX}}" y="{{.PlotY}}" width="{{.PlotW}}" height="{{.PlotH}}" />
+{{range .Bands}}<rect class="band" x="{{.X}}" y="{{.Y}}" width="{{.W}}" height="{{.H}}"><title>{{.Title}}</title></rect>
+{{end}}{{range .BandLabels}}<text class="bandlab" x="{{.X}}" y="{{.Y}}" text-anchor="middle">{{.Label}}</text>
+{{end}}{{range .Grids}}<line class="grid" x1="{{$c.PlotX}}" y1="{{.Y}}" x2="{{$c.PlotRight}}" y2="{{.Y}}" /><text class="ylab" x="{{$c.LabelX}}" y="{{.LabelY}}" text-anchor="end">{{.Label}}</text>
+{{end}}{{range .XTicks}}<text class="xlab" x="{{.X}}" y="{{.Y}}" text-anchor="middle">{{.Label}}</text>
+{{end}}{{if .ShowBaseline}}<line class="{{.Baseline.Class}}" x1="{{.Baseline.X1}}" y1="{{.Baseline.Y1}}" x2="{{.Baseline.X2}}" y2="{{.Baseline.Y2}}" />
+{{end}}{{range .Candles}}<g class="candle" data-bar="{{.Bar}}"><title>{{.Title}}</title><rect class="{{if .Up}}up{{else}}down{{end}}" x="{{.X}}" y="{{.Y}}" width="{{.W}}" height="{{.H}}" /><line class="wick" x1="{{.WickX}}" y1="{{.WickY1}}" x2="{{.WickX}}" y2="{{.WickY2}}" /></g>
+{{end}}{{range .Lines}}<polyline class="{{.Class}}" points="{{.Points}}" />
+{{end}}{{range .Steps}}<polyline class="{{.Class}}" points="{{.Points}}" />
+{{end}}{{range .Dots}}<circle class="{{.Class}}" cx="{{.X}}" cy="{{.Y}}" r="{{.R}}" />
+{{end}}{{/* 悬浮列盖在折线、点与没有说明的标记之上：它们没有自己的悬浮，列汇总可以直接命中；带说明的标记（信号点、成交点、最大回撤点）画在最上层。 */}}
+{{range .Untitled}}{{template "marker" .}}{{end}}{{range .Columns}}<rect class="hover" x="{{.X}}" y="{{.Y}}" width="{{.W}}" height="{{.H}}"{{with .Bar}} data-bar="{{.}}"{{end}}><title>{{.Title}}</title></rect>
+{{end}}
+{{range .Markers}}{{template "marker" .}}{{end}}
+</svg>
+{{end}}</div>
+{{range $c := .Charts}}<p class="legend"><span class="legend-title">{{$c.Title}}：</span>{{range $c.Legend}}<span class="item"><span class="sw {{.Class}}"></span>{{.Label}}</span>{{end}}</p>
+{{end}}<ul class="notes">
+{{range .ChartNotes}}<li>{{.}}</li>
+{{end}}</ul>
+<h2>订单</h2>
+<div class="scroll">
+{{template "table" .Orders}}
+</div>
+{{if .Orders.Rows}}<p class="muted">「—」表示没有这一项：未成交的订单没有成交明细，已成交的订单没有原因。</p>
+{{end}}<h2>未进入订单的信号</h2>
+<div class="scroll">
+{{template "table" .Signals}}
+</div>
+<h2>数据质量</h2>
+<div class="scroll">
+<table id="quality">
+<caption>数据质量与输入指纹</caption>
+<tbody>
+{{range .Quality.Rows}}<tr><th scope="row">{{.Label}}</th><td class="wrap">{{.Value}}</td></tr>
+{{end}}</tbody>
+</table>
+</div>
+{{if .Quality.GapRows}}<h3>缺口明细</h3>
+<div class="scroll">
+{{if .Quality.GapsLong}}<details class="fold"><summary>缺口共 {{.Quality.GapCount}} 段，已折叠，点击展开</summary>
+{{template "gaps" .Quality}}</details>{{else}}{{template "gaps" .Quality}}{{end}}
+</div>
+{{end}}<h2>口径说明</h2>
+<ul class="notes">
+{{range .Method}}<li>{{.}}</li>
+{{end}}</ul>
+<p class="muted">本报告是离线单文件：不含脚本，不引用任何外部资源，可在无网络的浏览器中直接打开。</p>
+</body>
+</html>

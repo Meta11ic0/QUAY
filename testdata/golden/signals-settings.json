@@ -1,0 +1,11 @@
+{
+  "mode": "signals",
+  "initial_cash": "1000.00000000",
+  "max_position_base": "1.00000000",
+  "qty_step_base": "0.00000001",
+  "price_step_quote": "0.01000000",
+  "min_order_base": "0.00000001",
+  "fee_bps": 100,
+  "slippage_bps": 100,
+  "latency_ms": 0
+}
