@@ -93,6 +93,11 @@ func (f *recordingFS) WriteFile(name string, _ []byte) error {
 	return nil
 }
 
+func (f *recordingFS) Remove(name string) error {
+	f.calls = append(f.calls, "rm:"+name)
+	return nil
+}
+
 func (f *recordingFS) RemoveAll(name string) error {
 	f.calls = append(f.calls, "remove:"+name)
 	return nil

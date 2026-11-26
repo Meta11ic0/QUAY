@@ -5,9 +5,12 @@ import (
 	_ "embed"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
+
+	"example.com/quay/internal/domain"
+	"example.com/quay/internal/outdir"
 )
 
 // InputError 表示用户输入或数据契约错误（CLI 退出码 2）。
@@ -81,46 +84,40 @@ func SampleRowCount() int64 {
 	return int64(len(bars))
 }
 
-// writeAtomic 先写临时文件再改名。
-func writeAtomic(dir, name string, content []byte) error {
-	tmp := filepath.Join(dir, name+".tmp")
-	if err := os.WriteFile(tmp, content, 0o644); err != nil {
-		return err
-	}
-	if err := os.Rename(tmp, filepath.Join(dir, name)); err != nil {
-		os.Remove(tmp)
-		return err
-	}
-	return nil
+// CreateSample 在 dir 生成黄金样本数据集。
+// 目录独占创建：已存在、父目录不存在与写入失败都是本地读写故障（退出码 4），
+// 文案与 backtest 一致；写入失败时清理本次独占创建的目录，并说明清理的结果。
+func CreateSample(dir string) error {
+	return createSample(outdir.OSFS{}, dir)
 }
 
-// CreateSample 在 dir 生成黄金样本数据集。
-// 目录独占创建：已存在或父目录不存在为环境侧错误（退出码 4）；
-// 写入失败尽力清理本次产物。
-func CreateSample(dir string) error {
-	if err := os.Mkdir(dir, 0o755); err != nil {
-		if os.IsExist(err) {
-			return ioErrorf("输出目录已存在: %s\n请换一个新的目录名（如追加 -2）重试", dir)
-		}
-		if os.IsNotExist(err) {
-			return ioErrorf("父目录不存在: %s\n请先创建父目录，或改用已存在父目录下的新目录名", filepath.Dir(dir))
-		}
-		return ioErrorf("创建目录 %s 失败: %v", dir, err)
+// createSample 先独占创建目录，再写 bars.csv 与 dataset.json，后者是成功清单，最后写。
+// 文件操作经 outdir.FS 注入，写入失败的路径才可以在测试里构造。
+func createSample(fsys outdir.FS, dir string) error {
+	if err := outdir.CreateDir(fsys, dir); err != nil {
+		return err
 	}
 	meta := SampleMetadata()
 	barsJSON, err := json.MarshalIndent(meta, "", "  ")
 	if err != nil {
-		os.RemoveAll(dir)
-		return ioErrorf("序列化 dataset.json 失败: %v", err)
+		return cleanupSample(fsys, dir, domain.NewFault(domain.FaultIO, outdir.ReasonWrite,
+			filepath.Join(dir, "dataset.json"), "序列化 dataset.json 失败: %v", err))
 	}
 	barsJSON = append(barsJSON, '\n')
-	if err := writeAtomic(dir, "bars.csv", embeddedSample); err != nil {
-		os.RemoveAll(dir)
-		return ioErrorf("写入 bars.csv 失败: %v", err)
-	}
-	if err := writeAtomic(dir, "dataset.json", barsJSON); err != nil {
-		os.RemoveAll(dir)
-		return ioErrorf("写入 dataset.json 失败: %v", err)
+	if err := outdir.Publish(fsys, dir,
+		[]outdir.File{{Name: "bars.csv", Data: embeddedSample}},
+		outdir.File{Name: "dataset.json", Data: barsJSON}); err != nil {
+		return cleanupSample(fsys, dir, err)
 	}
 	return nil
+}
+
+// cleanupSample 在写入失败后删除本次独占创建的目录，把清理的结果附在错误消息后面。
+func cleanupSample(fsys outdir.FS, dir string, err error) error {
+	var fault *domain.Fault
+	if !errors.As(err, &fault) {
+		return err
+	}
+	return domain.NewFault(fault.Kind, fault.Reason, fault.Location, "%s\n%s",
+		fault.Message, outdir.CleanupOnFailure(fsys, dir))
 }

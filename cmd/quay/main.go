@@ -15,7 +15,7 @@ import (
 
 	"example.com/quay/internal/dataset"
 	"example.com/quay/internal/domain"
-	"example.com/quay/internal/report"
+	"example.com/quay/internal/outdir"
 )
 
 const (
@@ -346,7 +346,7 @@ func runBacktest(stdout, stderr io.Writer, args []string) int {
 		return 4
 	}
 	line, err := runBacktestWith(backtestInput{
-		out: *out, datasetDir: *dir, configPath: *config, signalsPath: *signals, fs: report.OSFS{},
+		out: *out, datasetDir: *dir, configPath: *config, signalsPath: *signals, fs: outdir.OSFS{},
 	})
 	if err != nil {
 		backtestFailure(stderr, err)

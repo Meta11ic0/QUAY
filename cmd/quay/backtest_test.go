@@ -567,6 +567,8 @@ func (f *btFailingFS) WriteFile(name string, _ []byte) error {
 	return nil
 }
 
+func (f *btFailingFS) Remove(string) error { return nil }
+
 func (f *btFailingFS) RemoveAll(name string) error {
 	f.removed = append(f.removed, name)
 	return f.rmErr

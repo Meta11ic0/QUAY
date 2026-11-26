@@ -1,4 +1,4 @@
-package report
+package outdir
 
 import (
 	"errors"
@@ -12,6 +12,10 @@ import (
 
 	"example.com/quay/internal/domain"
 )
+
+// sevenNames 是写入测试用的七个文件名，与 report 的成功运行名集同值。
+// 这里给一份本地清单：outdir 不知道文件名的含义，它的测试也不该依赖 report。
+var sevenNames = []string{"run.json", "signals.csv", "orders.csv", "fills.csv", "equity.csv", "report.html", "summary.json"}
 
 // fakeFS 是记录调用序列的假文件系统：哪些路径已存在、第几次写入失败、清理是否失败，都可指定。
 type fakeFS struct {
@@ -60,6 +64,16 @@ func (f *fakeFS) WriteFile(name string, data []byte) error {
 	return nil
 }
 
+func (f *fakeFS) Remove(name string) error {
+	f.calls = append(f.calls, "rm:"+name)
+	if !f.exists[name] || f.isDir[name] {
+		return os.ErrNotExist
+	}
+	delete(f.exists, name)
+	delete(f.data, name)
+	return nil
+}
+
 func (f *fakeFS) RemoveAll(name string) error {
 	f.calls = append(f.calls, "remove:"+name)
 	return f.rmErr
@@ -76,10 +90,10 @@ func (i fakeInfo) Sys() any           { return nil }
 
 // sevenFiles 是一组用于写入测试的七个文件，内容互不相同。
 func sevenFiles() (files []File, last File) {
-	for i, name := range SuccessFiles[:6] {
+	for i, name := range sevenNames[:6] {
 		files = append(files, File{Name: name, Data: []byte(strings.Repeat("x", i+1))})
 	}
-	return files, File{Name: SummaryName, Data: []byte("summary")}
+	return files, File{Name: sevenNames[6], Data: []byte("summary")}
 }
 
 // CreateDir 的三种失败各有原因码与文案，文案说清那里是什么。
@@ -161,9 +175,9 @@ func TestPublishOrder(t *testing.T) {
 	for _, c := range f.calls {
 		names = append(names, strings.TrimPrefix(c, "write:/o/x/"))
 	}
-	want := append(append([]string{}, SuccessFiles[:6]...), SummaryName)
-	if strings.Join(names, ",") != strings.Join(SuccessFiles, ",") {
-		t.Fatalf("写入顺序应恰为七个文件:\n got %v\nwant %v", names, SuccessFiles)
+	want := append(append([]string{}, sevenNames[:6]...), sevenNames[6])
+	if strings.Join(names, ",") != strings.Join(sevenNames, ",") {
+		t.Fatalf("写入顺序应恰为七个文件:\n got %v\nwant %v", names, sevenNames)
 	}
 	if len(want) != len(names) {
 		t.Fatalf("应写 7 个文件，得到 %d", len(names))
@@ -178,13 +192,13 @@ func TestPublishOrder(t *testing.T) {
 
 // 任一次写入失败都返回点名文件的本地读写错误；Publish 自己不清理，清理由调用方决定。
 func TestPublishWriteFailure(t *testing.T) {
-	for failAt := 1; failAt <= len(SuccessFiles); failAt++ {
+	for failAt := 1; failAt <= len(sevenNames); failAt++ {
 		f := newFakeFS()
 		f.failAt = failAt
 		files, last := sevenFiles()
 		err := Publish(f, "/o/x", files, last)
 		var fault *domain.Fault
-		wantName := SuccessFiles[failAt-1]
+		wantName := sevenNames[failAt-1]
 		if !errors.As(err, &fault) || fault.Kind != domain.FaultIO || fault.Reason != "out_write" || domain.ExitCodeOf(err) != 4 {
 			t.Fatalf("第 %d 次写入失败应退 4: %v", failAt, err)
 		}
@@ -240,7 +254,7 @@ func TestPublishRealFS(t *testing.T) {
 		names = append(names, e.Name())
 	}
 	// ReadDir 按文件名排序；期望同样排序后比较。
-	sorted := append([]string{}, SuccessFiles...)
+	sorted := append([]string{}, sevenNames...)
 	sort.Strings(sorted)
 	if strings.Join(names, ",") != strings.Join(sorted, ",") {
 		t.Fatalf("目录应恰为七个文件、无 .tmp 残留: %v", names)
@@ -308,4 +322,39 @@ func namesOf(t *testing.T, dir string) []string {
 		names = append(names, e.Name())
 	}
 	return names
+}
+
+// Remove 只删一个文件：旁边的文件不动；删目录（非空）与删不存在的路径都报错，不借助 RemoveAll。
+func TestRemoveSingleFile(t *testing.T) {
+	dir := t.TempDir()
+	keep, gone := filepath.Join(dir, "keep.json"), filepath.Join(dir, "gone.json")
+	for _, p := range []string{keep, gone} {
+		if err := (OSFS{}).WriteFile(p, []byte("x")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := (OSFS{}).Remove(gone); err != nil {
+		t.Fatalf("删除文件失败: %v", err)
+	}
+	if _, err := os.Lstat(gone); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("文件应已删除: %v", err)
+	}
+	if _, err := os.Lstat(keep); err != nil {
+		t.Errorf("旁边的文件不应被删除: %v", err)
+	}
+	if err := (OSFS{}).Remove(gone); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("删除不存在的文件应报错: %v", err)
+	}
+	if err := (OSFS{}).Remove(dir); err == nil {
+		t.Errorf("删除非空目录应报错")
+	}
+	f := newFakeFS()
+	f.exists["/o/x/a"], f.isDir["/o/x/a"] = true, false
+	f.data["/o/x/a"] = []byte("a")
+	if err := f.Remove("/o/x/a"); err != nil || f.exists["/o/x/a"] || len(f.data) != 0 {
+		t.Errorf("假件 Remove 应删掉文件: %v %v", err, f.calls)
+	}
+	if err := f.Remove("/o/x/a"); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("假件删除不存在的文件应报错: %v", err)
+	}
 }

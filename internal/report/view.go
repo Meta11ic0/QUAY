@@ -79,7 +79,7 @@ func (in Input) Files() (files []File, last File, err error) {
 		{Name: "equity.csv", Data: EquityCSV(in.Result.Equity)},
 	}
 	if in.Failure != nil {
-		fj, err := FailureJSON(in.Failure, in.Command, in.Meta.Source, in.Failure.ExitCode())
+		fj, err := domain.FailureJSON(in.Failure, in.Command, in.Meta.Source, in.Failure.ExitCode())
 		if err != nil {
 			return nil, File{}, err
 		}

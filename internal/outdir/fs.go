@@ -1,7 +1,7 @@
-// Package report 生成运行输出：四个账本 CSV、运行记录 run.json、摘要 summary.json、
-// 失败记录 failure.json 与离线的 HTML 报告。全部内容先在内存里渲染成字节，
-// 再由写入器按固定顺序发布，成功版 summary.json 最后写，作为目录的收尾标记。
-package report
+// Package outdir 负责输出目录：独占创建、按顺序原子写入、失败后的清理。
+// 它只做文件操作，不知道文件内容与文件名的含义，这些由调用方决定。
+// sample、backtest 与 fetch 共用它，同样的情境得到同样的原因码与文案。
+package outdir
 
 import (
 	"errors"
@@ -13,32 +13,33 @@ import (
 	"example.com/quay/internal/domain"
 )
 
-// File 是一个待写出的输出文件。
+// File 是一个待写出的输出文件，Name 是相对输出目录的文件名。
 type File struct {
 	Name string
 	Data []byte
 }
 
-// 输出目录里的文件名。成功与失败运行的目录都是 7 个条目，按名集区分：
-// 成功有 report.html、没有 failure.json，失败相反。
-var (
-	// SuccessFiles 是成功运行的七个文件，按发布顺序。
-	SuccessFiles = []string{"run.json", "signals.csv", "orders.csv", "fills.csv", "equity.csv", "report.html", "summary.json"}
-	// FailureFiles 是失败运行的七个文件，按发布顺序。
-	FailureFiles = []string{"run.json", "signals.csv", "orders.csv", "fills.csv", "equity.csv", "failure.json", "summary.json"}
-	// LedgerFiles 是四个账本 CSV，顺序固定。
-	LedgerFiles = []string{"signals.csv", "orders.csv", "fills.csv", "equity.csv"}
-
-	// SummaryName 是收尾标记：它存在即目录已收尾，status 说明是成功还是失败。
-	SummaryName = "summary.json"
+// 建目录与写入失败的原因码。前三种发生时输出目录还不是本次运行的，写不了 failure.json，
+// 只出现在 stderr 上。
+const (
+	// ReasonExists 是输出路径已被占用：目录、文件，或悬空的符号链接这类查不到属性的东西。
+	ReasonExists = "out_exists"
+	// ReasonParentMissing 是父目录不存在。
+	ReasonParentMissing = "out_parent_missing"
+	// ReasonMkdir 是其他建目录错误（如无权限）。
+	ReasonMkdir = "out_mkdir"
+	// ReasonWrite 是写入文件失败。
+	ReasonWrite = "out_write"
 )
 
-// FS 是写输出目录所需的文件操作。抽出接口是为了让写入失败路径
+// FS 是写输出目录所需的文件操作。抽出接口是为了让失败路径
 // 可以在不依赖文件权限的前提下构造。
 type FS interface {
 	Mkdir(name string) error
 	Stat(name string) (fs.FileInfo, error)
 	WriteFile(name string, data []byte) error
+	// Remove 删除一个文件。
+	Remove(name string) error
 	RemoveAll(name string) error
 }
 
@@ -68,6 +69,9 @@ func (OSFS) WriteFile(name string, data []byte) error {
 	return nil
 }
 
+// Remove 删除一个文件。
+func (OSFS) Remove(name string) error { return os.Remove(name) }
+
 // RemoveAll 删除目录及其内容。
 func (OSFS) RemoveAll(name string) error { return os.RemoveAll(name) }
 
@@ -85,13 +89,13 @@ func CreateDir(fs FS, dir string) error {
 			} else if !fi.IsDir() {
 				what = "输出路径已被一个文件占用"
 			}
-			return domain.NewFault(domain.FaultIO, "out_exists", dir,
+			return domain.NewFault(domain.FaultIO, ReasonExists, dir,
 				"%s: %s\n请换一个新的目录名（如追加 -2）重试", what, dir)
 		case errors.Is(err, os.ErrNotExist):
-			return domain.NewFault(domain.FaultIO, "out_parent_missing", dir,
+			return domain.NewFault(domain.FaultIO, ReasonParentMissing, dir,
 				"父目录不存在: %s\n请先创建父目录，或改用已存在父目录下的新目录名", filepath.Dir(dir))
 		}
-		return domain.NewFault(domain.FaultIO, "out_mkdir", dir, "创建输出目录 %s 失败: %v", dir, err)
+		return domain.NewFault(domain.FaultIO, ReasonMkdir, dir, "创建输出目录 %s 失败: %v", dir, err)
 	}
 	return nil
 }
@@ -111,7 +115,7 @@ func Publish(fs FS, dir string, files []File, last File) error {
 func writeOne(fs FS, dir string, f File) error {
 	path := filepath.Join(dir, f.Name)
 	if err := fs.WriteFile(path, f.Data); err != nil {
-		return domain.NewFault(domain.FaultIO, "out_write", path, "写入 %s 失败: %v", f.Name, err)
+		return domain.NewFault(domain.FaultIO, ReasonWrite, path, "写入 %s 失败: %v", f.Name, err)
 	}
 	return nil
 }

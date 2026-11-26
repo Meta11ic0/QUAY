@@ -3,7 +3,6 @@ package report
 import (
 	"bytes"
 	"encoding/json"
-	"reflect"
 	"regexp"
 	"strings"
 	"testing"
@@ -154,50 +153,6 @@ func TestSummaryJSONFields(t *testing.T) {
 		if json.Unmarshal(fields["stop_reason"], &stop); err != nil || stop != StopCompleted {
 			t.Errorf("stop_reason 不符: %s", fields["stop_reason"])
 		}
-	}
-}
-
-// failure.json 只接受 *domain.Fault，并校验原因码在封闭清单内：不在清单内时报错，不替换成别的码。
-func TestFailureJSON(t *testing.T) {
-	if _, err := FailureJSON(nil, "backtest", "fixture", 4); err == nil {
-		t.Fatalf("nil 错误应报错")
-	}
-	for _, bad := range []string{"", "arithmetic", "bar_overlap", "out_exists", "engine_failed"} {
-		f := domain.NewFault(domain.FaultInternal, bad, "", "x")
-		if _, err := FailureJSON(f, "backtest", "fixture", 4); err == nil {
-			t.Errorf("清单外的原因码 %q 应报错", bad)
-		}
-	}
-	// 类型层面的封闭：普通 error 不能直接传入（编译期由签名保证），这里钉住签名。
-	f := domain.NewFault(domain.FaultInternal, domain.ReasonFixedPointOverflow, "1735689720000",
-		"名义成交额 93156057571.68000000 超出 8 位定点范围（约 922 亿）（第 3 根，开盘 2025-01-01T00:02:00Z）")
-	raw, err := FailureJSON(f, "backtest", "fixture", 4)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := `{
-  "schema_version": 1,
-  "command": "backtest",
-  "source": "fixture",
-  "exit_code": 4,
-  "location": "1735689720000",
-  "reason": "fixed_point_overflow",
-  "message": "名义成交额 93156057571.68000000 超出 8 位定点范围（约 922 亿）（第 3 根，开盘 2025-01-01T00:02:00Z）"
-}
-`
-	if string(raw) != want {
-		t.Fatalf("failure.json 不符:\n got %s\nwant %s", raw, want)
-	}
-	// engine_invariant 同样在清单内；stderr 与文件出自同一个错误值。
-	f = domain.NewFault(domain.FaultInternal, domain.ReasonEngineInvariant, "", "引擎不变量被破坏")
-	raw, err = FailureJSON(f, "backtest", "", 4)
-	if err != nil || !strings.Contains(string(raw), `"reason": "engine_invariant"`) || !strings.Contains(string(raw), `"source": ""`) {
-		t.Errorf("engine_invariant 应可写: %v\n%s", err, raw)
-	}
-	var faultType = reflect.TypeOf(&domain.Fault{})
-	sig := reflect.ValueOf(FailureJSON).Type()
-	if sig.In(0) != faultType {
-		t.Errorf("FailureJSON 的第一个参数应是 *domain.Fault，得到 %v", sig.In(0))
 	}
 }
 

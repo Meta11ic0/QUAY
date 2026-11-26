@@ -10,6 +10,7 @@ import (
 	"example.com/quay/internal/dataset"
 	"example.com/quay/internal/domain"
 	"example.com/quay/internal/engine"
+	"example.com/quay/internal/outdir"
 	"example.com/quay/internal/report"
 	"example.com/quay/internal/strategy"
 )
@@ -20,7 +21,7 @@ type backtestInput struct {
 	datasetDir  string
 	configPath  string
 	signalsPath string
-	fs          report.FS // 写输出目录的文件操作，测试可注入
+	fs          outdir.FS // 写输出目录的文件操作，测试可注入
 }
 
 // flagged 把某一输入对应的错误与命令行参数关联，输出时套用「--<flag> <路径>: 原因」模板。
@@ -123,12 +124,12 @@ func runBacktestWith(in backtestInput) (string, error) {
 	if err != nil {
 		return "", &plain{err}
 	}
-	if err := report.CreateDir(in.fs, in.out); err != nil {
+	if err := outdir.CreateDir(in.fs, in.out); err != nil {
 		return "", &plain{err}
 	}
-	if err := report.Publish(in.fs, in.out, files, last); err != nil {
+	if err := outdir.Publish(in.fs, in.out, files, last); err != nil {
 		// 写入失败由命令清理目录，并说明清理的结果。
-		return "", &plain{fmt.Errorf("%w\n%s", err, report.CleanupOnFailure(in.fs, in.out))}
+		return "", &plain{fmt.Errorf("%w\n%s", err, outdir.CleanupOnFailure(in.fs, in.out))}
 	}
 	s := res.Summary
 	return fmt.Sprintf("ok out=%s mode=%s bars=%d signals=%d fills=%d final_equity=%s",
@@ -192,13 +193,13 @@ func (in backtestInput) failedRun(err error, failedAt int, ds *dataset.Dataset, 
 		// 重放后的账本渲染不出失败输出：退回只有 stderr。
 		return err
 	}
-	if mkdirErr := report.CreateDir(in.fs, in.out); mkdirErr != nil {
+	if mkdirErr := outdir.CreateDir(in.fs, in.out); mkdirErr != nil {
 		// 目录已被占用、父目录不存在或建目录失败：不写任何文件，预存目录不动。
 		return finish("失败详情未写出：" + strings.ReplaceAll(mkdirErr.Error(), "\n", "；"))
 	}
-	if perr := report.Publish(in.fs, in.out, files, last); perr != nil {
+	if perr := outdir.Publish(in.fs, in.out, files, last); perr != nil {
 		// 失败输出自身写失败：清理目录，清理失败时如实说明。
-		return finish("失败详情未写出：" + strings.ReplaceAll(perr.Error(), "\n", "；") + "；" + report.CleanupOnFailure(in.fs, in.out))
+		return finish("失败详情未写出：" + strings.ReplaceAll(perr.Error(), "\n", "；") + "；" + outdir.CleanupOnFailure(in.fs, in.out))
 	}
 	where := fmt.Sprintf("失败详情已写入 %s：", in.out)
 	if failedAt == 0 {

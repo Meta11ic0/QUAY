@@ -2534,3 +2534,48 @@ v4 里须按此同步的措辞：第 2134 行与第 2146 行的「拿到响应�
 - **S4 的设计评审至此收敛，进入实施。** 本节知会四席；此后除阻塞级问题外的新意见，记入 S4-6 的复核材料，不再开启新的评审轮次。
 - S3 的变异运行器已交给一个后台代理按 RECORD 的清单与 `c494efd` 重建；重建的 180 条须按 RECORD 逐条对账（名称、位置、意图），对账结果在 S4-5 之前写进 RECORD。
 - 实施顺序按 v4 第十五节：S4-1a 纯搬迁（验收是 E2 的逐字比对）→ S4-1b 新增的基础项 → S4-2 → S4-3 → S4-4 → S4-5 → S4-6。
+
+### S4-1a 实施：纯搬迁（2026-11-26 18:57–19:30；北京时间）
+
+**依据**：v4 第十五节「S4-1a 纯搬迁」与第十一节的「`outdir` 的迁移」「`sample` 的变化」「E2 的补充」，裁 3 的表述更正（v4.1 第 13 项），基线见「S4-1 之前的基线」。四席在实施前已核对 v4.2 没有阻塞级问题。
+
+**记入 S4-6 复核材料的非阻塞意见**（四席核对 v4.2 时提出，都不影响实施方向）：
+
+- 产品席：上游片段挪到句末后用什么引出，避免与前面的文件路径连读；同页的数据冲突，消息仍要写明两行出自同一次尝试。
+- 安全席：v4.2 第一节规则 3 写 429 与 5xx「都重试」，应补一句「`Retry-After` 超过 60 秒的除外」。
+- 开发席：须同步的措辞还有 v4 第 2145 行（`upstream_timeout` 行的「任一阶段」）与第 2182 行（S2 第 5 步的两处「否则」只在状态 200 时成立）；429 带 `Retry-After: 120` 且正文读超时时，按字面得 `upstream_timeout` 并重试，无害，按字面实施；累计额度恰好用尽而后续响应正文为空时读不到「上限加一字节」，会报 `upstream_bad_response`，属极端情形，不处理。
+- 测试席：规则 3 的「读出错或超限都不改归类」宜写成「命中单响应上限」，否则与规则 1 读起来相反；子表「200、`gzip`、超大正文」命中的是单响应上限，应补一格「200、`gzip`、正文耗尽累计上限：`upstream_budget_exceeded`」。
+
+**实际改动**：
+
+- `internal/outdir/fs.go`（`git mv` 自 `internal/report/fs.go`）：`File`、四个原因码常量、`FS`（加 `Remove`）、`OSFS`（加 `Remove`）、`CreateDir`、`Publish`、`CleanupOnFailure`。与基线逐行对照，差异只有包说明、文件名清单迁出、原因码的字面量改成常量、新增 `Remove`；全部文案一字未变。
+- `internal/report/names.go`（新）：成功与失败运行的文件名清单留在报告包；`type File = outdir.File`。
+- `internal/domain/failure.go`（新）：`FailureSchemaVersion`、`FailureDoc`、`FailureJSON`、`EncodeJSON`，从 `report` 下沉。`report/json.go` 与 `view.go` 改为调用 `domain` 的函数，报告包不再持有 `failure.json` 的序列化。
+- `internal/dataset/sample.go`：`CreateSample` 成为 `createSample(outdir.OSFS{}, dir)` 的薄封装，文件操作经 `outdir.FS` 注入；目录与写入的错误从 `*IOError` 变成 `*domain.Fault`，文案与 `backtest` 对齐；写失败时清理目录并把结果附在消息后面；删去自带的 `writeAtomic`。`InputError`、`IOError` 与 `Load` 的路径没有动。
+- `cmd/quay/backtest.go`、`main.go`：`report.FS`、`OSFS`、`CreateDir`、`Publish`、`CleanupOnFailure` 改用 `outdir` 的。
+- 测试：`fs_test.go` 与 `fs_rlimit_test.go` 用 `git mv` 迁入 `internal/outdir`（只改包声明，另给一份本地的文件名清单 `sevenNames`，不让 `outdir` 的测试依赖 `report`；假件补 `Remove`；新增 `TestRemoveSingleFile`）。`TestFailureJSON` 迁入 `internal/domain/failure_test.go`，新增 `TestEncodeJSONShape`。`dataset/sample_test.go`：`TestCreateSampleDirErrors` 的四处 `strings.Contains` 原样保留，类型断言换成 `*domain.Fault` 加原因码；新增 `TestCreateSampleDirErrorsMatchBacktest`（文件占用、悬空符号链接、父目录不可写，并断言原路径不动）、`TestCreateSamplePublishOrder`、`TestCreateSampleWriteFailure`。`cmd/quay` 的 `recordingFS`、`btFailingFS` 补 `Remove`。
+
+**过程中的一处失误**：首次写出 `internal/outdir/fs.go` 时把建目录失败文案里的「失败」打成了「头败」，写完立即发现并改正；随后与基线的逐行对照确认文案一字未变。
+
+**关键命令与结果**（`GOTOOLCHAIN=local`）：
+
+| 命令 | 退出码 | 观察 |
+| --- | --- | --- |
+| `gofmt -l .` | 0 | 输出为空 |
+| `go build ./...` | 0 | 无输出 |
+| `go vet ./...` | 0 | 无输出 |
+| `go test -count=1 ./...` | 0 | 七个有测试的包全部 `ok`（`cmd/quay` 3.4 秒，`report` 9.1 秒，`outdir` 0.005 秒） |
+| `go test -list '.*' ./... \| grep -c '^Test'` | 0 | 249（`domain` 20、`engine` 57、`dataset` 33、`strategy` 8、`outdir` 9、`report` 74、`cmd/quay` 48）；基线 244，只增不减 |
+| `go test -race -count=1 ./...` | 0 | 七个包全部 `ok`（`report` 69.9 秒，`cmd/quay` 32.0 秒） |
+| E2 比对 | 0 | 见下 |
+
+**E2 的逐字比对**：目视评审仍在使用项目里的 `bin/quay`，所以先把新代码构建到项目外的临时路径（SHA-256 前 16 位 `4d69ca9ea1820c4e`），用它跑同一个采集脚本，把路径、时间戳、二进制指纹、测试耗时归一化后与基线逐行 `diff`。差异共 15 行，全部在预期之内：
+
+- 用例计数：总数 244 变 249，`domain` 18 变 20，`dataset` 30 变 33，`report` 83 变 74，多出一行 `internal/outdir` 的 `ok`。
+- `sample` 的三种情境改成 `backtest` 的写法：路径被文件占用，`输出目录已存在` 变 `输出路径已被一个文件占用`；悬空符号链接，`输出目录已存在` 变 `输出路径已存在`；父目录不可写，`创建目录` 变 `创建输出目录`。
+
+其余全部相同：`backtest` 的全部 stdout、stderr 与退出码；重复目录的两行；各命令帮助文本的行数与指纹；镜像目录里重新生成的五份报告与项目成品 `diff -r` 相同；黄金运行两次相同；`sample` 的成功输出行与两个数据集的 `validate` 输出；现有产物目录的指纹；每种目录情境下原路径的内容与状态不变。失败运行的复现：退出 4，stderr 三行相同，七个文件与基线的复现结果 `diff -r` 相同。
+
+**依赖方向**（`go list` 的内部导入边，共 16 条）：`cmd/quay` → `dataset`、`domain`、`engine`、`outdir`、`report`、`strategy`；`dataset` → `domain`、`outdir`；`engine` → `domain`、`strategy`；`outdir` → `domain`；`report` → `dataset`、`domain`、`engine`、`outdir`；`strategy` → `domain`；`domain` 只依赖标准库。与 v4 第十一节的层级一致，没有向上或同层的边。
+
+**状态**：S4-1a 实施完成，E2 在临时二进制上通过。遗留一项：目视评审结束后执行 `go build -o bin/quay ./cmd/quay`，用正式二进制把 E2 比对重跑一遍并记入，之后才把 S4-1a 标为完成。
