@@ -101,7 +101,7 @@ func TestFaultExitCodes(t *testing.T) {
 		kind FaultKind
 		code int
 	}{
-		{FaultUsage, 2}, {FaultInput, 2}, {FaultIO, 4}, {FaultInternal, 4},
+		{FaultUsage, 2}, {FaultInput, 2}, {FaultUpstream, 3}, {FaultIO, 4}, {FaultInternal, 4},
 	}
 	for _, c := range cases {
 		err := NewFault(c.kind, "r", "loc", "msg %d", 1)

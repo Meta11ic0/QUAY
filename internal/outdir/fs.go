@@ -28,8 +28,8 @@ const (
 	ReasonParentMissing = "out_parent_missing"
 	// ReasonMkdir 是其他建目录错误（如无权限）。
 	ReasonMkdir = "out_mkdir"
-	// ReasonWrite 是写入文件失败。
-	ReasonWrite = "out_write"
+	// ReasonWrite 是写入文件失败；它写进 failure.json，所以常量在 domain 的封闭清单里。
+	ReasonWrite = domain.ReasonOutWrite
 )
 
 // FS 是写输出目录所需的文件操作。抽出接口是为了让失败路径

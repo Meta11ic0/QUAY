@@ -29,14 +29,15 @@ func FailureJSON(f *Fault, command, source string, exitCode int) ([]byte, error)
 	if !IsFailureReason(f.Reason) {
 		return nil, fmt.Errorf("原因码 %q 不在 failure.json 的封闭清单内", f.Reason)
 	}
+	// 出口级的兜底：只截断、不替换字符（既有消息都很短，截断不会触发）。
 	return EncodeJSON(FailureDoc{
 		SchemaVersion: FailureSchemaVersion,
 		Command:       command,
 		Source:        source,
 		ExitCode:      exitCode,
-		Location:      f.Location,
+		Location:      ClipText(f.Location, MaxFragmentBytes),
 		Reason:        f.Reason,
-		Message:       f.Message,
+		Message:       ClipText(f.Message, MaxMessageBytes),
 	})
 }
 

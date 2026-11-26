@@ -2,7 +2,6 @@ package dataset
 
 import (
 	"fmt"
-	"strconv"
 
 	"example.com/quay/internal/domain"
 )
@@ -13,26 +12,8 @@ var barsHeader = []string{
 	"open", "high", "low", "close", "volume",
 }
 
-// parseMS 解析严格十进制整数毫秒文本：拒空串、正负号、前导零与非数字。
-// 单独的 "0" 合法（received_at_ms 的 "0" 视同未记录）。
-func parseMS(field, s string) (int64, error) {
-	if s == "" {
-		return 0, fmt.Errorf("%s 为空", field)
-	}
-	if len(s) > 1 && s[0] == '0' {
-		return 0, fmt.Errorf("%s %q 含前导零", field, s)
-	}
-	for _, c := range []byte(s) {
-		if c < '0' || c > '9' {
-			return 0, fmt.Errorf("%s %q 含非数字字符", field, s)
-		}
-	}
-	v, err := strconv.ParseInt(s, 10, 64)
-	if err != nil {
-		return 0, fmt.Errorf("%s %q 溢出 int64", field, s)
-	}
-	return v, nil
-}
+// parseMS 解析严格十进制整数毫秒文本，与上游的时间戳共用 domain 里的同一份实现。
+func parseMS(field, s string) (int64, error) { return domain.ParseMS(field, s) }
 
 // parseBarsLines 解析 bars.csv 原始字节（不含指纹与元数据交叉核对）。
 // 返回按行序的 K 线；行号从 1 计（表头为第 1 行）。
