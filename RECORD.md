@@ -2353,3 +2353,184 @@ S4 评审第一轮里，产品席指出草案有一个未验证的前提：`limi
 | 19 | stderr 第 1 行与 `message` 逐字相同；等待时长的格式；K11 夹具各数不同 | 产品；测试（确认） |
 | 20 | S4-1 拆成纯搬迁与新增两小步 | 四席 |
 | 21 | `dataset.Build` 的签名不带 `gap_policy` | 开发 |
+
+### S4-1 之前的基线（E2；2026-11-26 16:06–16:50；北京时间）
+
+**目的**：v4 第十一节的 E2 要求比对基线在动代码之前采。此前 S3 的 stderr 原文只有重复目录的两行逐字留在 RECORD（第 889 行），其余情境没有。本节的全部命令只读项目目录，输出都在项目之外。
+
+**本地 git**：项目此前不是 git 仓库。按 AGENTS.md 里用户 2026-11-23 的授权（本地 git 写操作可直接执行），主 Agent 在动 S4 代码之前初始化本地仓库并提交了 S3 的最终状态：`c494efd`「S0–S3：空工程、样本导入、回测引擎与 HTML 报告」，86 个文件；`.gitignore` 排除 `/bin/` 与 `/out/`；分支 `main`。没有任何远端操作（`git push` 仍须用户确认）。这个提交同时是 v4 第十一节「在项目外的镜像目录里跑」的来源：`git archive HEAD` 导出源码。
+
+**`/tmp` 被清理的影响**：主 Agent 在 2026-11-26 09:50 之前建的 `/tmp/quay-mutation`、`/tmp/quay-fix`、`/tmp/quay-s4-probe`、`/tmp/quay-s3-accept` 与四个评审席的 `/tmp/s4-*` 是同时消失的，说明是整个 `/tmp` 被系统清理，不是哪一个席位的操作（第 1801 行的判断据此更正为「原因已查明到这一步」）。两条后果：
+
+1. S3 的变异运行器（`run_all.py`，180 个变异的定义）丢失。S4-5 做「S3 的 180 个加 S4 新增」全量变异之前必须先重建它，定义从 RECORD 里 S3 的变异清单与各席的原始清单恢复。
+2. S3 验收时生成 `out/failed-run` 所用的三个输入文件丢失。见下面「失败运行」一段的处理。
+
+**基线数据**（环境：Go 1.25.14；`bin/quay` 的 SHA-256 `a7fa34c6a3cd0b477cf5ec84fe190f6c6873e1c616fd4df85583a83bc0f6cd48`，与 S3 最终记录相同；采集时间 16:06）：
+
+- **用例与工具**：`go test -list '.*' ./... | grep -c '^Test'` 是 244（`internal/domain` 18、`internal/engine` 57、`internal/dataset` 30、`internal/strategy` 8、`internal/report` 83、`cmd/quay` 48）；`gofmt -l` 为空；`go vet ./...` 退出 0、输出 0 字节；`go test -count=1 ./...` 六个有测试的包全部 `ok`（`cmd/quay` 3.9 秒，`internal/report` 10.0 秒），`internal/source/okx` 与 `internal/source/voyage` 没有测试文件。
+- **成功输出**（在项目外的镜像目录里，用同样的相对路径；镜像里复制了 `testdata/`、`out/golden-data`、`out/sparse-data`）：
+
+| 命令 | 退出 | stdout | stderr |
+| --- | --- | --- | --- |
+| `sample --out out/sample-data` | 0 | `created out/sample-data rows=5 source=fixture` | 空 |
+| `validate --dataset out/golden-data` | 0 | `ok rows=5 missing=0 source=fixture` | 空 |
+| `validate --dataset out/sparse-data` | 0 | `ok rows=4 missing=1 source=fixture` | 空 |
+| 黄金运行一、二（第 886 行的命令，`--out` 分别是 `out/golden-report`、`out/golden-repeat`） | 0 | `ok out=out/golden-report mode=signals bars=5 signals=2 fills=2 final_equity=1005.40100000`（二同，`out=` 不同） | 空 |
+| `backtest` 的 SMA 运行（第 890 行的命令） | 0 | `ok out=out/sma-report mode=strategy bars=5 signals=1 fills=1 final_equity=999.99819940` | 空 |
+| `backtest` 的稀疏报告（第 891 行的命令） | 0 | `ok out=out/sparse-report mode=strategy bars=4 signals=1 fills=0 final_equity=1000.00000000` | 空 |
+| `backtest` 的被拒信号样本（第 1078 行的命令） | 0 | `ok out=out/rejected-report mode=signals bars=5 signals=3 fills=2 final_equity=1005.40100000` | 空 |
+| 重复目录（黄金运行的命令再跑一次 `--out out/golden-repeat`） | 4 | 空 | 两行：`quay backtest: 输出目录已存在: out/golden-repeat`、`请换一个新的目录名（如追加 -2）重试` |
+
+- **镜像与项目成品的比对**：`golden-report`、`golden-repeat`、`sma-report`、`sparse-report`、`rejected-report` 五个目录 `diff -r` 与项目 `out/` 里的成品相同；黄金运行一与二 `diff -r` 相同；`report.html` 的 SHA-256 前 16 位依次是 `db2ebf87b1616edb`、`db2ebf87b1616edb`、`3789e3f2e5b15b79`、`e7fa9c848c13b387`、`a95554f98fb9c9cf`。`sample` 产出的 `bars.csv` 与 `testdata/golden/bars.csv` 逐字节相同（`testdata/golden` 里没有 `dataset.json`，不比）。
+- **目录情境**（两种命令各六种；stdout 都是空，退出都是 4，原目录、文件、符号链接的内容与修改状态都没有变）：
+
+| 情境 | `sample` 的 stderr | `backtest` 的 stderr |
+| --- | --- | --- |
+| 目录已存在（空目录，或装着一次成功运行） | `quay sample: 输出目录已存在: <路径>` ／ `请换一个新的目录名（如追加 -2）重试` | `quay backtest: 输出目录已存在: <路径>` ／ 第二行同左 |
+| 父目录不存在 | `quay sample: 父目录不存在: <父目录>` ／ `请先创建父目录，或改用已存在父目录下的新目录名` | `quay backtest: 父目录不存在: <父目录>` ／ 第二行同左 |
+| 路径被文件占用 | `quay sample: 输出目录已存在: <路径>` ／ `请换一个新的目录名（如追加 -2）重试` | `quay backtest: 输出路径已被一个文件占用: <路径>` ／ `请换一个新的目录名（如追加 -2）重试` |
+| 悬空符号链接 | `quay sample: 输出目录已存在: <路径>` ／ `请换一个新的目录名（如追加 -2）重试` | `quay backtest: 输出路径已存在: <路径>` ／ `请换一个新的目录名（如追加 -2）重试` |
+| 父目录不可写 | 只有一行：`quay sample: 创建目录 <路径> 失败: mkdir <路径>: permission denied` | 只有一行：`quay backtest: 创建输出目录 <路径> 失败: mkdir <路径>: permission denied` |
+
+  与开发席第二轮的实测表一致。按 v4，迁移后 `sample` 只有前两类不变，后三类改为 `backtest` 的写法。本机不是 root（uid 1000），「父目录不可写」可以构造。
+
+- **失败运行**：用 `git archive HEAD` 导出 S3 源码到项目外，在副本的 `cmd/quay` 里加一个只写文件的测试，调用测试自己的 `e5Fixture` 与 `prepareFailure` 把三个输入写到项目外的目录（配置是初始现金 `92233720368.54775807`、`fee_bps` 10、`slippage_bps` 5；K 线是三根 120 后一根 200；三条外部信号），再用现有的 `bin/quay` 跑 `backtest --dataset <目录>/data --config <目录>/c.json --signals <目录>/s.csv --out <新目录>`。结果：退出 4，stdout 空，stderr 三行——`quay backtest: 内部错误: 净值 92233720369.34595747 超出 8 位定点范围（约 922 亿）（第 4 根，开盘 2025-01-01T00:03:00Z）`、`失败详情已写入 <输出目录>：账本只到出错之前最后一根完整的 K 线（第 3 根，2025-01-01T00:02:00Z），未生成 report.html`、`通常是 initial_cash 或目标仓位的数量级写错；核对后请换一个新的输出目录重试`；七个文件。与项目里现有的 `out/failed-run` 比对：七个文件里只有 `run.json` 的 `bars_sha256`、`config_sha256` 两行不同（验收当时写出的两个输入文件在字节上与测试夹具不同，已随 `/tmp` 丢失，第 906 行「输入即 E5 夹具」指的是内容而非字节），其余逐字节相同。迁移后的比对基准就是今天这份复现结果，它能从 `c494efd` 随时重建。
+- **项目里现有产物目录的指纹**（字节数与 SHA-256 前 16 位）：`out/failed-run` 七个文件——`equity.csv` 384 字节 `482d2886c1f20dbf`、`failure.json` 290 字节 `9455e6c1ea367e8a`、`fills.csv` 231 字节 `b75b21a1ab687aed`、`orders.csv` 194 字节 `adb64fa0e722398f`、`run.json` 1002 字节 `29c570cc258b0b07`、`signals.csv` 193 字节 `f06457f1b806054f`、`summary.json` 448 字节 `d7f9f1949e5aedc5`；`out/golden-run` 四个——`equity.csv` 521 字节 `192aceab5de32088`、`fills.csv` 346 字节 `3a0b59daca3abe58`、`orders.csv` 172 字节 `7b7ffa08dd312f61`、`signals.csv` 193 字节 `f9e26da40e42aa6e`；`out/sma-run` 四个——`equity.csv` 520 字节 `a3b03d7806452433`、`fills.csv` 237 字节 `73c2629d95c681aa`、`orders.csv` 134 字节 `33b78f64a51a535e`、`signals.csv` 143 字节 `80736395bf4084ff`；`out/golden-data`——`bars.csv` 620 字节 `650cc9f7ee0df235`、`dataset.json` 464 字节 `865c492d616093a7`；`out/sparse-data`——`bars.csv` 513 字节 `00b9c48c5cba6e52`、`dataset.json` 465 字节 `fa9949e86d2eb8d6`。
+- **帮助与用法输出**（stdout 的行数与 SHA-256 前 16 位；除注明外 stderr 为空）：`version` 退出 0，1 行 `c202a9ade94aa8cd`；无参数 退出 2，stderr 19 行 `d105d4d15b9c3983`；`--help` 退出 0，19 行 `d105d4d15b9c3983`（与无参数时的 stderr 相同）；`--no-such-flag` 退出 2，stderr 2 行 `b231d1d0f4196423`；`sample --help` 7 行 `8e4aefaacdc02065`；`validate --help` 7 行 `cd9429634abbda34`；`fetch --help` 21 行 `b7fac7422bb924bb`（S4-4 会按 E4 与裁 8 改写）；`backtest --help` 15 行 `9812ad1ece24d0af`；`paper --help` 13 行 `5225725687559b7d`。
+
+**复现方法**：采集脚本在 `/tmp/quay-main-s4/baseline/capture.sh`，完整输出在同目录的 `baseline.txt`（398 行，含各命令的帮助全文）。`/tmp` 不可靠，所以逐字需要比对的内容都已写在本节；S4-1a 的验收以本节为准，不以 `/tmp` 里的文件为准。
+
+### S4 第三轮确认与 v4.1 订正（2026-11-26 15:57–17:05；北京时间）
+
+#### 第三轮的结果
+
+四席对第十六节的 21 项全部表态，均为只读，没有做新实验。开发席 12 项、安全席 10 项、测试席 15 项全部同意；产品席 16 项里 15 项同意，1 项异议（第 3 项的三行文案，附替代方案）。测试席撤回了它按注入时钟折算 `Retry-After` 日期的原方案。**八个裁决与 21 项口径没有未关闭的结论性分歧**；产品席的异议与四席通读 v4 时指出的矛盾、与事实不符之处，逐条处置如下。订正后的条款以本节为准，取代 v4 的对应条款。
+
+#### v4.1 订正清单
+
+- **C1（裁 6）`Retry-After` 的适用范围【确认】**：用于一切会被重试的响应，即 HTTP 429、5xx、业务码 `50011`（安全席、测试席提出，与设计书 7.1 第 4 点一致）。开发席原建议删去 503 那一例，没有采纳。5xx 上的 `Retry-After` 超过 60 秒时按状态归 `upstream_http`，不重试，因为那不是限流（主 Agent 定）。验证：503 加 `Retry-After: 7` 睡 7 秒；429 与 503 各加 120 秒，都是恰 1 次尝试。
+- **C2（裁 6）日期的用例【确认】**：两个 HTTP 日期之差恒为整秒，小数用例造不出来。经桩只测整数：差 30 睡 30；差 60 采用、睡 60；差 61 失败；过去与 0 按退避；年份 9999 的日期失败（防溢出）。带小数的差只在纯函数接收 `time.Time` 时可造，补一例「30.25 睡 31」。T32 在线上接口下是等价变异。
+- **C3（裁 6）缺 `Date` 头的文案【确认】**：日期合法而没有 `Date` 头、或 `Date` 解析不出时，消息写「Retry-After 的日期缺少可比的 Date 头，已按退避等待」，不套「无法识别」。头值先去首尾空白再判（HTTP/2 不修剪，而 OKX 走 HTTP/2）。
+- **C4（S2、S3）拿到响应头之后的判定【确认】**：三席给了两种答案，主 Agent 定为「超时优先，非 200 按状态归类，正文的问题只对 200 判」：
+  1. 读正文超时（任何状态）是 `upstream_timeout`。
+  2. 状态不是 200：按状态归类（429 与 `50011` 是 `upstream_rate_limited`，其余按 `upstream_http`）。正文照常限长读并存证；读出错或超限都不改归类。
+  3. 状态是 200：传输层截断是 `upstream_body_truncated`（重试）；其后依次是 `Content-Encoding`、单响应上限、JSON、信封……命中上限只记录，由判定函数在 `Content-Encoding` 之后报出。
+  
+  理由：非 200 时状态是用户能据以行动的事实；正文的问题只对 200 有意义；这样 404 加截断不会被白重试，也不会把「404，请核对 `--base-url`」报成「正文不完整」。开发席与测试席原期望「500 加截断得 `upstream_body_truncated`」，改为 `upstream_http`。双故障子表的期望：
+
+| 同时出现 | 原因码 | 重试 |
+| --- | --- | --- |
+| 500 加传输层截断 | `upstream_http` | 是 |
+| 500 加读正文超时 | `upstream_timeout` | 是 |
+| 500 加 JSON 层截断 | `upstream_http` | 是 |
+| 404 加传输层截断 | `upstream_http` | 否 |
+| 429 加超大正文 | `upstream_rate_limited` | 是 |
+| 200、`Content-Encoding: gzip`、超大正文 | `upstream_bad_response` | 否 |
+| 429 加 `Retry-After: 120` | `upstream_rate_limited` | 否 |
+| 503 加 `Retry-After: 120` | `upstream_http` | 否 |
+| `code=50011` 加 `data` 不是数组 | `upstream_rate_limited` | 是 |
+| 301 行且首行是坏行 | `upstream_rows_over_limit` | 否 |
+| 坏行且游标停滞 | `data_bad_row` | 否 |
+
+- **C5（第二、四节）按次数触发的 `upstream_budget_exceeded` 的 `location`【确认】**：写 `request 200`，它的 meta 存在，符合「`location` 写 `request n` 时 meta 必存在」的不变量（测试席的建议；开发席原建议留空）。
+- **C6（第二节）`JSONError` 的类别**：封闭枚举，每个构造点都赋值，加一条用例保证没有不带类别的 `JSONError` 离开 `domain`。类别含空内容、值中途结束、语法错误、尾随内容、顶层不是对象、重复键、`null`、嵌套过深，以及既有的未知字段。
+- **C7（第十一节）守卫**：禁 `InsecureSkipVerify` 要同时拦复合字面量的键（`tls.Config{InsecureSkipVerify: true}` 里它是 `Ident`，不是选择子）。变异 G9。
+- **C8（第九节）文本净化是两个函数【确认】**：片段级——替换 Cc 与 Cf、截断；出口级（`FailureJSON`、stderr、meta）——只做整条截断与合法 UTF-8，不替换控制字符，否则会吃掉 quay 自己的换行（目录类的两行、`out_*` 的两行消息）。「stderr 的行数不变」靠片段净化守住。P13：U+202E、U+200B 被替换；U+2028、U+2029 不属于 Cc 或 Cf，不替换，用边界用例写成有意的。
+- **C9（第七节）**：`raw/` 在首个请求之前创建，K05 断言 0 次请求。失败目录名集补一句「删 `bars.csv` 失败时可能多一个 `bars.csv`」。「建目录后的任何失败都走同一个收尾」补「非 `Fault` 除外」。
+- **C10（第七节）`raw/` 建不出来的三行【确认】**，采产品席的替代方案：第 1 行 `本地写入失败（区间 <from> 至 <to>）: 创建目录 <dir>/raw 失败: <系统错误>`；第 2 行 `已保留输出目录 <dir>（只有 failure.json；尚未发出请求）`，写不出时 `已保留空的输出目录 <dir>；failure.json 未能写出: <系统错误>`；第 3 行照旧。
+- **C11（第八节）请求区间的位置【确认】**，采产品席的方案：区间统一写在第 1 行的类别之后，如 `上游网络错误（区间 2025-01-01T00:00:00Z 至 2025-01-01T06:00:00Z）: 第 6 次请求…`。第 2 行改为 `原始证据与失败详情已保留在 <dir>（raw/ 共 N 次请求、X 字节，已取得 M 根）`，不再重复区间。E1 与「缺分钟」去掉正文里的重复。用例对每一类都断言 `message` 含区间。
+- **C12（第八节）本地类第 2 行【确认】**，采产品席的方案：以标准句为底的一条拼装规则。`failure.json` 写不出时改为 `原始证据已保留在 <dir>（…）；failure.json 未能写出: <系统错误>`；删过 `bars.csv` 时句末加 `；已删除 bars.csv`；删除失败时写明「该目录没有可用的数据集」。
+- **C13（第六、八节）证据指向【确认】**：证据指向排在说明之后、上游片段之前（底稿各行按此改顺序）；`data_conflict` 两份 `.body` 都点名。
+- **C14（第五节）信封**：「`code` 必填；`code="0"` 时 `data` 必填」。业务失败的响应不因缺 `data` 被判成不可重试。
+- **C15（第十二节）深度上限**：合法深度最大是 3（配置的根、`strategy`、`params`）。「先确认 33 层被拒，再喂 8 MiB」是硬性顺序，看门狗拦不住已经在跑的纯函数【确认】。其余形态的几例也套看门狗，上界 10 秒【确认】。
+- **C16（第二节）释义的用例**：`TestEveryEnumIsExplained` 在 `internal/report/html_test.go`，对照的是 `report` 的 `signalReasonText`。`fault.go` 的常量另开一个分支，对照 `domain` 自己导出的释义表；两个文件里同前缀的常量含义不同。
+- **C17（第十四节）**：两次运行的 stdout「除 `out=` 外相同；发生重试的两项如实记录」。K03 的完整文案清单列入 S4-6 的复核材料。
+- **C18（裁 1 的验证文字）**：「三种形态在两种桩上各跑」改为：HTTP/1.1 上是声明长度没收齐、chunked 中断、按声明长度精确写出的前缀；HTTP/2 上的对应形态是声明长度没收齐、流被中止、按声明长度精确写出的前缀；原因码相同。
+- **C19（第十三节）变异清单增六条**：O34 耗尽时取了第一次；T37 非 GMT 时区被采纳；T38 日期退回按注入时钟折算；B17 上限恰为 8 MiB 时报了预算码；J31 `Content-Encoding` 只看第一行；G9 真实时钟在 `cmd/quay/` 之外被引用。
+- **C20（第十节）K07 增四例**：`:0443` 拒；`https://host:` 拒；末尾单独的 `?` 拒；`:443` 接受。新增的拒绝形态各配一句文案，并入「变体到用例编号」的对照表。
+- **C21（E2 的表述）**：v4 里「S3 的 stderr 原文不在 RECORD 里，只有行数」不准确——重复目录的两行此前已在第 889 行；现在全部基线在「S4-1 之前的基线」一节，以它为准。
+
+#### 第四轮须确认清单
+
+回复只需写「同意」或「异议：理由、替代方案、验证动作」。
+
+| 编号 | 条款 | 须确认的席位 |
+| --- | --- | --- |
+| 1 | C1：`Retry-After` 用于一切会被重试的响应；5xx 上超过 60 秒归 `upstream_http` | 开发（原建议删去 503 那一例）；测试、安全（确认 5xx 上的原因码）；产品（文案） |
+| 2 | C4：超时优先，非 200 按状态归类，正文的问题只对 200 判 | 开发、测试（原期望 500 加截断得 `upstream_body_truncated`）；安全；产品 |
+| 3 | C5：按次数触发的预算码，`location` 写 `request 200` | 开发（原建议留空）；测试（确认） |
+| 4 | C8：文本净化分成片段级与出口级两个函数 | 开发（提出）；测试、安全（确认） |
+| 5 | C10、C11、C12、C13：stderr 的文案与拼装规则 | 产品（提出或确认）；测试（确认用例）；开发（第 2246 行与 E16 的两种文案，现按 C12 统一） |
+| 6 | C9：`raw/` 在首个请求之前创建；名集与收尾的两处补句 | 测试（提出）；其余无异议即通过 |
+| 7 | C15：硬性顺序与 10 秒上界 | 测试（提出）；安全（确认） |
+| 8 | C16：释义用例的作法 | 开发（提出） |
+| 9 | C2、C3：日期的整数用例与缺 `Date` 头的文案 | 测试、开发（提出）；产品（C3 的文案） |
+| 10 | C6、C7、C14、C18 至 C20：其余订正 | 开发（C6、C7、C14）；测试（C18 至 C20）；安全（C14） |
+
+### S4 评审收敛：第四轮确认与 v4.2 定稿（2026-11-26 16:43–17:40；北京时间）
+
+#### 第四轮的结果
+
+四席全部返回，都是只读、没有做实验。产品席 4 项、安全席 5 项、开发席 10 个编号、测试席 9 项，**全部同意**。主 Agent 定的两条规则（C1 里 5xx 上过长的 `Retry-After` 归 `upstream_http`；C4 的「超时优先，非 200 按状态归类」）四席都同意，开发席与测试席明确不再坚持「500 加截断得 `upstream_body_truncated`」的原期望。四轮之内收敛，不需要召集增补席位。
+
+四席在同意的同时提出的最后一轮文字订正，合并为下面的 v4.2 定稿。**v4.2 取代 v4 与 v4.1 的对应条款；此后以 v4（第 2125 行起）、v4.1（第 2403 行起）与本节三者合起来为准，冲突时以本节为准。**
+
+#### v4.2 定稿
+
+**一、拿到响应头之后的判定（C4 的最终文字）**
+
+1. 累计上限被触及——读上限小于 8 MiB，而读到了「上限加一字节」——是 `upstream_budget_exceeded`，不重试，不看状态。理由：累计上限是本地预算，被一个 503 的正文耗尽后如果还重试，之后的响应一个字节都读不到，报出来的码反而不对（安全席）。
+2. 读正文超时：状态是 200，或该状态会被重试（HTTP 429、5xx），是 `upstream_timeout`，重试。不会被重试的状态（3xx、其余 4xx、非 200 的 2xx）仍按状态归类，不重试。理由：否则 404 的正文拖满 10 秒会被白重试三次，报成「上游超时」，与「状态是用户能据以行动的事实」相反（安全席、测试席分别指出）。
+3. 没有超时：HTTP 429 是 `upstream_rate_limited`，5xx 是 `upstream_http`，都重试，不看正文——非 200 不解析正文，也就不看业务码，503 加 `code=50011` 归 `upstream_http`。不会被重试的非 200 状态按状态归类，不重试。这两种情况正文都照常限长读并存证，读出错或超限都不改归类。
+4. 状态是 200：读正文出错且不是超时，是 `upstream_body_truncated`（重试）；其后依次是 `Content-Encoding`、单响应上限、JSON 完整解码、信封、行数、非空、逐行校验、游标前进。命中单响应上限只记录，由判定函数在 `Content-Encoding` 之后报出。
+
+双故障子表（14 格）：
+
+| 同时出现 | 原因码 | 重试 |
+| --- | --- | --- |
+| 500 加传输层截断 | `upstream_http` | 是 |
+| 500 加读正文超时 | `upstream_timeout` | 是 |
+| 500 加 JSON 层截断 | `upstream_http` | 是 |
+| 404 加传输层截断 | `upstream_http` | 否 |
+| 404 加读正文超时 | `upstream_http` | 否 |
+| 429 加超大正文 | `upstream_rate_limited` | 是 |
+| 200、`Content-Encoding: gzip`、超大正文 | `upstream_bad_response` | 否 |
+| 429 加 `Retry-After: 120` | `upstream_rate_limited` | 否 |
+| 503 加 `Retry-After: 120` | `upstream_http` | 否 |
+| 503 加 `code=50011` | `upstream_http` | 是 |
+| 503 的正文耗尽累计上限 | `upstream_budget_exceeded` | 否 |
+| `code=50011` 加 `data` 不是数组 | `upstream_rate_limited` | 是 |
+| 301 行且首行是坏行 | `upstream_rows_over_limit` | 否 |
+| 坏行且游标停滞 | `data_bad_row` | 否 |
+
+第二节原因码表里四行的最终文字：
+
+- `upstream_rate_limited`：HTTP 429 或业务码 `50011` 重试耗尽；429 或 `50011` 上的 `Retry-After` 超过 60 秒（不重试）。
+- `upstream_http`：其余 5xx 重试耗尽；5xx 上的 `Retry-After` 超过 60 秒（不重试）；3xx、其余 4xx、非 200 的 2xx。非 200 时不看业务码。
+- `upstream_body_truncated`：状态 200 时读正文出错且不是超时（声明长度没收齐、HTTP/1.1 chunked 中断、HTTP/2 流被中止），重试；读正文无错但 JSON 在值的中途结束，不重试。
+- `upstream_budget_exceeded`：正文累计超过 100 MiB（读上限小于 8 MiB 而读到上限加一字节，不看状态）；发请求之前发现已发出 200 次尝试。`upstream_body_too_large` 相应限定为「状态 200 的单响应超过 8 MiB」。
+
+v4 里须按此同步的措辞：第 2134 行与第 2146 行的「拿到响应头之后读正文出错即截断」加「状态为 200 时」；第 2147、2148 行的 `Retry-After` 归属；第 2194 行的「只看 429 与 `50011`」已被 C1 取代，改为「会被重试的响应都看：429、5xx、`50011`」。
+
+**二、其余订正**
+
+- **5xx 上过长的 `Retry-After` 的文案（C1）**：第 1 行 `上游返回 HTTP 503（区间 <from> 至 <to>）: 第 1 次请求，Retry-After 要求等待 120 秒，超过 60 秒上限，未重试；原文见 <dir>/raw/0001.body`；第 3 行 `请至少等待 120 秒，再换一个新的输出目录重试`，与 429 用同一句。E3 的「其中第 N 次按 Retry-After 延长」在 5xx 上照用。
+- **证据指向（C13 的最终文字）**：按 meta 的「正文是否完整」二选一——完整写「原文见」，不完整写「已收到的部分见」；没有 `.body` 写「记录见 …meta.json」。排在说明之后、上游片段之前。`data_conflict` 涉及两次尝试时两份 `.body` 都点名，同页时只有一份，点名一次。
+- **按次数触发的预算码（C5）**：`location` 写 `request 200`；K03-X 断言恰 200 份 meta、`raw/0200.meta.json` 存在。文案要说明第 200 次本身不是失败点、第 201 次没有发；第 200 次是待重试的失败时，消息带上它的结果。
+- **文本净化（C8）**：E7 的第 1 行 `内部错误（区间 <from> 至 <to>）: <错误>` 带区间，因为它没有 `failure.json` 可查；`<错误>` 走片段级函数。用例：注入含 `\x1b[2J` 的普通 error，stderr 没有 0x1b、仍恰三行。
+- **收尾（C9）**：非 `Fault` 的错误发生在 `bars.csv` 已写之后时同样删 `bars.csv`——「非 `Fault` 除外」只指不写 `failure.json`。K03-I 直接调收尾函数钉住。
+- **`Retry-After` 的空白（C2、C3）**：头值先去掉首尾的空格与制表符再判；v4 第 2198 行「带空白」的忽略形态改为「含空白」（首尾之外的空白）。
+- **本地类第 2 行（C12）**：删除失败那句的字面钉为 `；删除 bars.csv 失败: <系统错误>，该目录没有可用的数据集`。C12 加 C10 覆盖本地类的全部六种情形（存证失败、写 `bars.csv` 失败、`dataset.json` 写失败、删 `bars.csv` 失败、`failure.json` 写不出、`raw/` 建不出来）。
+- **K03 的写法**：分两层。结构断言的期望来自规则，不取自输出：行数；类别后紧跟区间；`message` 与第 1 行逐字相同；睡眠与请求数等于假时钟和桩的记录；点名的证据文件存在；N 等于 meta 份数、X 等于 `raw/` 的实际大小。整行字面在 S4-4 取自实际输出后钉住，由产品席逐条过目。区间由毫秒值格式化成带 `Z` 的形式，不回显用户的输入。
+- **变异编号**：G9 是「真实时钟在 `cmd/quay/` 之外被引用」；G10 是「`InsecureSkipVerify` 以复合字面量的键出现」。
+
+#### 记录更正
+
+- 「S4-1 之前的基线」与「S4 第三轮确认与 v4.1 订正」两个标题里的时刻写成了 16:50 与 17:05，实际写入是 16:42。
+- 第 1801 行「原因未查明」：见「S4-1 之前的基线」一节，主 Agent 自己的 `/tmp/quay-*` 目录同时消失，是整个 `/tmp` 被系统清理。
+
+#### 收口与后续
+
+- **S4 的设计评审至此收敛，进入实施。** 本节知会四席；此后除阻塞级问题外的新意见，记入 S4-6 的复核材料，不再开启新的评审轮次。
+- S3 的变异运行器已交给一个后台代理按 RECORD 的清单与 `c494efd` 重建；重建的 180 条须按 RECORD 逐条对账（名称、位置、意图），对账结果在 S4-5 之前写进 RECORD。
+- 实施顺序按 v4 第十五节：S4-1a 纯搬迁（验收是 E2 的逐字比对）→ S4-1b 新增的基础项 → S4-2 → S4-3 → S4-4 → S4-5 → S4-6。
