@@ -132,6 +132,7 @@ var layers = map[string]int{
 	"internal/clock":         0,
 	"internal/outdir":        1,
 	"internal/dataset":       2,
+	"internal/wire":          2,
 	"internal/source/okx":    3,
 	"internal/source/voyage": 3,
 	"internal/strategy":      3,

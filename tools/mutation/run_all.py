@@ -1,0 +1,413 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""quay S3 变异运行器（重建版）。
+
+每个变异在一份独立的源码副本上施加，依次执行：
+  1. 校验原串在该文件里恰好出现一次（同一变异的多处编辑按顺序逐个校验并替换）；
+  2. 对改动的 .go 文件先 gofmt -l 检查、再 gofmt -w 规整（模板等非 Go 文件不处理）；
+  3. GOTOOLCHAIN=local go build ./... 与 go vet ./...，任一失败记为 invalid；
+  4. GOTOOLCHAIN=local go test -count=1 ./...，任一用例失败记为 killed，并从输出里取出
+     ``--- FAIL: TestXxx`` 与 ``FAIL\\texample.com/quay/...`` 记下杀死了它的包与用例；
+     全部通过记为 survived。
+副本用完即删；GOPROXY=off，不访问外网；并行度固定为 4。
+
+用法：
+  QUAY_MUT_SRC=<c494efd 的源码目录> python3 run_all.py              # 全量，写 all-results.tsv
+  QUAY_MUT_SRC=... python3 run_all.py --check                       # 只校验定义（原串唯一、gofmt、build、vet）
+  QUAY_MUT_SRC=... python3 run_all.py --only C1,TS-T2               # 只跑指定的编号（默认写 partial-results.tsv）
+  QUAY_MUT_SRC=... python3 run_all.py --group 图表                  # 只跑一个主题组（同上）
+  python3 run_all.py --list                                         # 列出定义（不需要源码）
+
+状态：killed（go test 有用例失败）、survived（全部通过）、invalid（go build 或 go vet 不过）、
+error（原串在该文件里不是恰好出现一次，或 gofmt 报错——定义有误，要改定义）、timeout（超过 900 秒）。
+全量运行前先在未变异的副本上跑一遍 build、vet、test，不全是 survived 就中止（--no-baseline 可跳过）。
+"""
+from __future__ import annotations
+
+import argparse
+import concurrent.futures
+import os
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+
+MAX_JOBS = 4  # 并行度上限：机器上同时有别的任务，固定 4 路
+TEST_TIMEOUT = 900  # 单个变异的 go test 墙钟上限（go test 自身的用例超时是 10 分钟）
+BUILD_TIMEOUT = 300
+LOG_HEAD, LOG_TAIL = 24 << 10, 8 << 10  # 每个子命令的输出只留头尾各一段（有的变异会让用例打出几百 MB）
+
+FAIL_TEST = re.compile(r"^\s*--- FAIL: (\S+)")
+PKG_LINE = re.compile(r"^(ok|FAIL|\?)\s+(\S+)(.*)$")
+FAIL_TEST_B = re.compile(rb"^\s*--- FAIL: (\S+)")
+PKG_LINE_B = re.compile(rb"^(ok|FAIL|\?)\s+(\S+)(.*)$")
+LINE_PREFIX = 200  # 判断一行是不是上面两种行，只看行首这么多字节
+
+
+class DefError(Exception):
+    """定义有误：原串找不到或不唯一。"""
+
+
+def go_env() -> dict:
+    env = os.environ.copy()
+    env["GOTOOLCHAIN"] = "local"
+    env["GOPROXY"] = "off"
+    env["GOSUMDB"] = "off"
+    env["GOWORK"] = "off"
+    env.pop("GOFLAGS", None)
+    return env
+
+
+def run_cmd(argv, cwd, timeout: int) -> dict:
+    """运行子命令，返回 {code, out, fail_lines}。
+
+    out 只留输出的头 LOG_HEAD 与尾 LOG_TAIL 个字节；go test 的 ``--- FAIL:`` 与
+    ``FAIL\\t包名`` 行在读的时候逐行挑出来，全量放进 fail_lines。
+    超时按进程组整组终止（go test 与它起的测试进程一起），code 记 124。
+    """
+    proc = subprocess.Popen(
+        argv, cwd=cwd, env=go_env(), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        start_new_session=True,
+    )
+    head = bytearray()
+    tail = bytearray()
+    fail_lines: list[str] = []
+    line_head = bytearray()  # 当前这一行的行首，最多 LINE_PREFIX 个字节
+
+    def feed(chunk: bytes) -> None:
+        pos = 0
+        while True:
+            nl = chunk.find(b"\n", pos)
+            stop = len(chunk) if nl < 0 else nl
+            if len(line_head) < LINE_PREFIX:
+                line_head.extend(chunk[pos:min(stop, pos + LINE_PREFIX - len(line_head))])
+            if nl < 0:
+                return
+            if FAIL_TEST_B.match(line_head) or PKG_LINE_B.match(line_head):
+                fail_lines.append(bytes(line_head).decode("utf-8", "replace").rstrip())
+            line_head.clear()
+            pos = nl + 1
+
+    def reader() -> None:
+        assert proc.stdout is not None
+        while True:
+            chunk = proc.stdout.read1(1 << 16)
+            if not chunk:
+                return
+            room = LOG_HEAD - len(head)
+            if room > 0:
+                head.extend(chunk[:room])
+            tail.extend(chunk)
+            if len(tail) > LOG_TAIL:
+                del tail[:-LOG_TAIL]
+            feed(chunk)
+
+    th = threading.Thread(target=reader, daemon=True)
+    th.start()
+    try:
+        code = proc.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except OSError:
+            proc.kill()
+        proc.wait()
+        th.join(30)
+        code = 124
+        note = f"\n[运行器] 超过 {timeout} 秒仍未结束，已按进程组终止\n"
+    else:
+        th.join(60)
+        note = ""
+    out = head.decode("utf-8", "replace")
+    if len(tail) and tail != head[-len(tail):]:
+        out += f"\n[运行器] 输出过长，中间已截去，只留末尾 {LOG_TAIL} 字节]\n" + tail.decode("utf-8", "replace")
+    return {"code": code, "out": out + note, "fail_lines": fail_lines}
+
+
+def parse_failures(lines: list[str]) -> list[str]:
+    """把 go test 的失败行整理成「包:用例」。
+
+    go test 按包分块输出：块内是失败用例的 ``--- FAIL:`` 行，块尾是 ``FAIL\\t<包名>``。
+    子用例的行有缩进，父用例的行顶格；两者都记，去重后保持出现顺序。
+    """
+    result: list[str] = []
+    pending: list[str] = []
+    for line in lines:
+        m = FAIL_TEST.match(line)
+        if m:
+            pending.append(m.group(1))
+            continue
+        m = PKG_LINE.match(line)
+        if m:
+            status, pkg = m.group(1), m.group(2)
+            if status == "FAIL":
+                for t in pending:
+                    key = f"{pkg}:{t}"
+                    if key not in result:
+                        result.append(key)
+            pending = []
+    return result
+
+
+def apply_mutation(src: Path, mut: dict) -> tuple[list[str], bool]:
+    """把变异施加到副本上。返回 (改动的文件, gofmt 是否改动过内容)。"""
+    changed: list[str] = []
+    gofmt_fixed = False
+    for rel, old, new in mut["edits"]:
+        path = src / rel
+        try:
+            text = path.read_text(encoding="utf-8")
+        except OSError as e:
+            raise DefError(f"{rel}: 读不到文件（{e}）") from e
+        n = text.count(old)
+        if n != 1:
+            raise DefError(f"{rel}: 原串出现 {n} 次（应恰好 1 次）: {old[:60]!r}")
+        path.write_text(text.replace(old, new, 1), encoding="utf-8")
+        if rel not in changed:
+            changed.append(rel)
+    # Go 文件以 gofmt 的结果为准：先看它会不会改动，再落盘。
+    for rel in changed:
+        if not rel.endswith(".go"):
+            continue
+        r = run_cmd(["gofmt", "-l", rel], str(src), 60)
+        if r["code"] != 0:
+            raise DefError(f"{rel}: gofmt 报错: {r['out'].strip()[:200]}")
+        if r["out"].strip():
+            gofmt_fixed = True
+            r = run_cmd(["gofmt", "-w", rel], str(src), 60)
+            if r["code"] != 0:
+                raise DefError(f"{rel}: gofmt -w 报错: {r['out'].strip()[:200]}")
+    return changed, gofmt_fixed
+
+
+class Runner:
+    def __init__(self, src: Path, work: Path, logs: Path | None):
+        self.src = src
+        self.work = work
+        self.logs = logs
+        self.lock = threading.Lock()
+
+    def make_copy(self, tag: str) -> Path:
+        """为一次任务建一份独立的源码副本。目录名带随机后缀，任务之间绝不共用。"""
+        with self.lock:
+            self.work.mkdir(parents=True, exist_ok=True)
+            dst = Path(tempfile.mkdtemp(prefix=tag + "-", dir=str(self.work)))
+        shutil.copytree(self.src, dst, dirs_exist_ok=True)
+        return dst
+
+    def drop_copy(self, d: Path) -> None:
+        """只删自己建的那一份；路径必须落在工作目录之内。"""
+        d = d.resolve()
+        root = self.work.resolve()
+        if root != d and root in d.parents:
+            shutil.rmtree(d, ignore_errors=True)
+
+    def build_and_vet(self, d: Path) -> tuple[str, str]:
+        r = run_cmd(["go", "build", "./..."], str(d), BUILD_TIMEOUT)
+        if r["code"] != 0:
+            return "invalid", f"[go build 退出 {r['code']}]\n{r['out']}"
+        r = run_cmd(["go", "vet", "./..."], str(d), BUILD_TIMEOUT)
+        if r["code"] != 0:
+            return "invalid", f"[go vet 退出 {r['code']}]\n{r['out']}"
+        return "", ""
+
+    def one(self, mut: dict | None, do_test: bool) -> dict:
+        """跑一个变异（mut 为 None 时是未变异的基线）。"""
+        tag = "baseline" if mut is None else mut["id"]
+        t0 = time.monotonic()
+        res = {"id": tag, "status": "", "killed_by": [], "gofmt_fixed": False, "detail": "", "raw": "", "files": []}
+        d = self.make_copy(re.sub(r"[^A-Za-z0-9._-]", "_", tag))
+        try:
+            if mut is not None:
+                try:
+                    res["files"], res["gofmt_fixed"] = apply_mutation(d, mut)
+                except DefError as e:
+                    res["status"], res["detail"] = "error", str(e)
+                    return res
+            status, detail = self.build_and_vet(d)
+            if status:
+                res["status"], res["detail"] = status, detail
+                return res
+            if do_test:
+                r = run_cmd(["go", "test", "-count=1", "./..."], str(d), TEST_TIMEOUT)
+                res["raw"] = r["out"]
+                if r["code"] == 124:
+                    res["status"] = "timeout"
+                elif r["code"] != 0:
+                    res["status"] = "killed"
+                    res["killed_by"] = parse_failures(r["fail_lines"])
+                else:
+                    res["status"] = "survived"
+            else:
+                res["status"] = "ok"
+        finally:
+            self.drop_copy(d)
+            res["seconds"] = round(time.monotonic() - t0, 2)
+        return res
+
+
+def tsv_row(cols) -> str:
+    return "\t".join(str(c).replace("\t", " ").replace("\r", " ").replace("\n", " ") for c in cols) + "\n"
+
+
+def select(muts, args):
+    if args.only:
+        want = [x.strip() for x in args.only.split(",") if x.strip()]
+        known = {m["id"] for m in muts}
+        missing = [w for w in want if w not in known]
+        if missing:
+            sys.exit(f"未知的变异编号: {', '.join(missing)}")
+        muts = [m for m in muts if m["id"] in want]
+    if args.group:
+        muts = [m for m in muts if m["group"] == args.group]
+    return muts
+
+
+def check_unique_ids(muts) -> None:
+    seen: dict[str, int] = {}
+    for m in muts:
+        seen[m["id"]] = seen.get(m["id"], 0) + 1
+    dup = sorted(k for k, v in seen.items() if v > 1)
+    if dup:
+        sys.exit(f"变异编号重复: {', '.join(dup)}")
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="quay S3 变异运行器（重建版）")
+    ap.add_argument("--src", help="源码目录；默认取环境变量 QUAY_MUT_SRC")
+    ap.add_argument("--work", help="存放源码副本的工作目录；默认 <脚本目录>/work")
+    ap.add_argument("--out", help="结果 TSV；全量默认 <脚本目录>/all-results.tsv，"
+                                  "--only/--group 的局部重跑默认 <脚本目录>/partial-results.tsv")
+    ap.add_argument("--logs", help="逐个变异的原始输出目录（只留头尾）；默认 <脚本目录>/logs，--check 时不写")
+    ap.add_argument("--jobs", type=int, default=MAX_JOBS, help=f"并行度，默认与上限都是 {MAX_JOBS}")
+    ap.add_argument("--check", action="store_true", help="只校验定义：原串唯一、gofmt、go build、go vet，不跑测试")
+    ap.add_argument("--list", action="store_true", help="列出全部定义后退出（不需要源码）")
+    ap.add_argument("--only", help="只处理这些编号（逗号分隔）")
+    ap.add_argument("--group", help="只处理这个主题组")
+    ap.add_argument("--no-baseline", action="store_true", help="跑测试前不做「未变异的副本全绿」检查")
+    args = ap.parse_args()
+
+    from mutations import MUTATIONS, GROUP_ORDER  # 延迟导入，--list 之外的错误信息更清楚
+
+    check_unique_ids(MUTATIONS)
+    if args.list:
+        groups: dict[str, int] = {}
+        for m in MUTATIONS:
+            groups[m["group"]] = groups.get(m["group"], 0) + 1
+        for m in MUTATIONS:
+            files = ";".join(sorted({e[0] for e in m["edits"]}))
+            print(f"{m['id']}\t{m['proposer']}\t{m['group']}\t{files}\t{m['desc']}")
+        print(f"# 共 {len(MUTATIONS)} 个；分组: " + "、".join(f"{g} {groups.get(g, 0)}" for g in GROUP_ORDER),
+              file=sys.stderr)
+        return 0
+
+    jobs = max(1, min(args.jobs, MAX_JOBS))
+    src = Path(args.src or os.environ.get("QUAY_MUT_SRC", "")).resolve()
+    if not args.src and not os.environ.get("QUAY_MUT_SRC"):
+        sys.exit("缺少源码目录：请设置环境变量 QUAY_MUT_SRC（指向 c494efd 的导出副本），或用 --src 指定")
+    if not (src / "go.mod").is_file():
+        sys.exit(f"源码目录不对（找不到 go.mod）: {src}")
+    # 源码目录不能包含运行器目录（否则副本会把 work/、logs/ 一起复制进去）；它是运行器目录的子目录没关系。
+    if src == HERE or src in HERE.parents:
+        sys.exit(f"源码目录不能包含运行器目录 {HERE}: {src}")
+
+    work = Path(args.work).resolve() if args.work else HERE / "work"
+    if HERE not in work.parents:
+        sys.exit(f"工作目录必须位于 {HERE} 之下（删除副本时只对这个前缀动手）: {work}")
+    logs = Path(args.logs).resolve() if args.logs else (None if args.check else HERE / "logs")
+    if logs is not None and HERE not in logs.parents:
+        sys.exit(f"日志目录必须位于 {HERE} 之下: {logs}")
+
+    muts = select(MUTATIONS, args)
+    if not muts:
+        sys.exit("没有选中任何变异")
+    runner = Runner(src, work, logs)
+    leftover = sorted(p.name for p in work.iterdir()) if work.is_dir() else []
+    if leftover:
+        # 上一次运行被强行中断时会留下副本。本次运行不碰它们（各用各的目录），只提醒。
+        print(f"[提醒] 工作目录里有 {len(leftover)} 个上次运行留下的副本，确认没有别的运行在用后可删除: {work}",
+              flush=True)
+
+    if not args.check and not args.no_baseline:
+        print("[基线] 未变异的副本上跑 go build、go vet、go test …", flush=True)
+        base = runner.one(None, True)
+        if base["status"] != "survived":
+            sys.exit("[基线] 未变异的副本没有全绿，状态 %s：\n%s\n不往下跑。" % (
+                base["status"], base.get("raw", base.get("detail", ""))[-4000:]))
+        print(f"[基线] 全绿，{base['seconds']} 秒", flush=True)
+
+    t0 = time.monotonic()
+    results: list[dict] = []
+    done = 0
+    with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as ex:
+        futs = {ex.submit(runner.one, m, not args.check): m["id"] for m in muts}
+        for fut in concurrent.futures.as_completed(futs):
+            r = fut.result()
+            done += 1
+            results.append(r)
+            killers = "; ".join(r["killed_by"]) or "-"
+            fixed = "  [gofmt 规整过]" if r["gofmt_fixed"] else ""
+            print(f"[{done}/{len(muts)}] {r['id']:<34} {r['status']:<8} {r['seconds']:>7.2f}s  {killers}{fixed}",
+                  flush=True)
+    order = {m["id"]: i for i, m in enumerate(muts)}
+    results.sort(key=lambda r: order[r["id"]])
+
+    tally: dict[str, int] = {}
+    for r in results:
+        tally[r["status"]] = tally.get(r["status"], 0) + 1
+    total = time.monotonic() - t0
+    print(f"[汇总] 共 {len(results)} 个，{jobs} 路并行，耗时 {total:.0f} 秒: " +
+          "、".join(f"{k} {v}" for k, v in sorted(tally.items())), flush=True)
+    for r in results:
+        if r["status"] not in ("killed", "ok"):
+            print(f"  {r['status']}: {r['id']}  {r.get('detail', '')[:300]}")
+    unnamed = [r["id"] for r in results if r["status"] == "killed" and not r["killed_by"]]
+    if unnamed:
+        print("  [注意] go test 失败但没解析到失败用例（多半是测试包编译失败，详见日志）: " + ", ".join(unnamed))
+    fixed = [r["id"] for r in results if r["gofmt_fixed"]]
+    print(f"[gofmt] 替换串本身不是 gofmt 结果、施加后由 gofmt 规整的: {len(fixed)} 个" +
+          (": " + ", ".join(fixed) if fixed else ""), flush=True)
+
+    if args.check:
+        return 0 if all(r["status"] == "ok" for r in results) else 1
+
+    if logs is not None:
+        logs.mkdir(parents=True, exist_ok=True)
+        by_id = {m["id"]: m for m in muts}
+        stamp = time.strftime("%Y-%m-%d %H:%M:%S")
+        for r in results:
+            # 首行带写入时间：局部重跑只会更新选中编号的日志，其余日志是更早一次运行留下的。
+            body = [f"# {r['id']}  {r['status']}  {r['seconds']}s  写于 {stamp}",
+                    "# " + by_id[r["id"]]["desc"], ""]
+            if r.get("detail"):
+                body.append(r["detail"])
+            body.append(r.get("raw", ""))
+            (logs / (r["id"].replace("/", "_") + ".log")).write_text("\n".join(body), encoding="utf-8")
+
+    # 全量运行写 all-results.tsv；--only / --group 的局部重跑默认写 partial-results.tsv，
+    # 免得一次只含部分变异的重跑把完整结果覆盖掉（RECORD 第 1151 行记过这样一次事故）。
+    partial = bool(args.only or args.group)
+    out = Path(args.out) if args.out else HERE / ("partial-results.tsv" if partial else "all-results.tsv")
+    with out.open("w", encoding="utf-8", newline="\n") as f:
+        f.write(tsv_row(["编号", "提出方", "主题", "文件", "状态", "杀死它的用例", "耗时秒"]))
+        by_id = {m["id"]: m for m in muts}
+        for r in results:
+            m = by_id[r["id"]]
+            files = ";".join(sorted({e[0] for e in m["edits"]}))
+            f.write(tsv_row([r["id"], m["proposer"], m["group"], files, r["status"],
+                             "; ".join(r["killed_by"]), f"{r['seconds']:.2f}"]))
+    print(f"[结果] 已写入 {out}" + ("（局部重跑：只含本次选中的变异）" if partial else ""))
+    return 0 if all(r["status"] in ("killed", "survived") for r in results) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

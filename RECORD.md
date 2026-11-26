@@ -2747,3 +2747,72 @@ A 在 S3 的评审里已经判为可留（第 1105 行「三线重合」）。**
 10. L：缺口色带固定 24 像素宽；M：提示没有底色。
 
 A 至 M 任何一项以后改了外观，清单对应的那一行都要用新的证据重新验收。
+
+### S4-3 实施：与来源无关的小包、OKX 适配器的纯函数与下载循环（2026-11-26 21:05–23:25；北京时间）
+
+**依据**：v4 第二、三、四、六节（原因码与错误模型、HTTP 客户端与一次尝试、下载循环、证据），v4.1 的 C1 至 C13、C18 至 C20，v4.2（拿到响应头之后的判定与双故障子表 14 格）；开发席第一轮的切分建议（合并器放 `dataset`；证据记录类型、限长读、退避与 `Retry-After` 放一个与来源无关的小包；分页游标、业务码判定、规范化规则留在 `source/okx`；重试循环 S4 写在 `source/okx`）。
+
+**实际改动**：
+
+- `internal/wire`（新包，与来源无关）：`ParseRetryAfter`（只看第一条头值；整数秒与三种 HTTP 日期；日期相对同一响应的 `Date` 头折算，不用本机时钟；超过上限、溢出、无法识别各有类别）、`WaitForRetry`（退避、`Retry-After`、剩余节流间隔取最大）、`ReadBounded`（读到 EOF 或上限加一字节）、`NormalizeHeaders`（小写排序、去 `set-cookie`、净化截断、64 条上限）、`Meta` 与 `Recorder`（先写正文再写 meta，序号必须连续，写失败是 `out_write`）、`NewClient`（全模块唯一的 HTTP 客户端构造点）。登记在依赖方向守卫的第 2 层。
+- `internal/source/okx`：`limits.go`（可注入的 `Limits` 与 `DefaultLimits`）、`url.go`（`ParseBaseURL`、`RequestURL`）、`page.go`（`parsePage`：JSON → 信封 → 行数 → 逐行校验）、`judge.go`（`judge`：不碰网络的判定，按 v4.2 的顺序）、`messages.go`（把草稿补成完整的结构化错误）、`client.go`（`Download`：分页循环、节流、重试、限长读、存证）。原占位的 `doc.go` 说明并入 `limits.go` 的包注释。
+- 测试：`wire_test.go`（7 个用例）；`okx/history_test.go`（基址的用法矩阵 23 种、页解析的信封错误与行错误、判定的双故障子表）、`stub_test.go`（忠实的交易所桩，支持 HTTP/1.1 与 HTTP/2，自己核对每个请求的方法、路径、四个查询参数与请求头）、`client_test.go` 与 `evidence_test.go`（多页成功、页内六种排列、节流三档、各类可重试错误后的成功与耗尽、不可重试的各种情形、`Retry-After` 走真实链路、三种上限、空页与停滞、同键冲突、31 天 149 次请求、响应头上限）。负向用例在 HTTP/1.1 与 HTTP/2 两种桩上各跑一遍。
+
+**实施中发现的新事实与处置**（主 Agent 实测，Go 1.25.14）：
+
+1. **`Retry-After` 日期形态的时区**。标准库的 `http.ParseTime` 对 RFC1123 只认 `GMT`；RFC850 带 `GMT` 时解析出的时区对象不等于 `time.UTC`（所以不能用对象比较来判），带 `UTC` 时才相等；RFC850 带别的缩写时，解析结果随机器时区变化——`PST` 在本机（中国时区）被当成零偏移的假时区，在洛杉矶时区的机器上是 −8 小时。处置：看文本里的时区记号，只认字面的 `GMT` 或 `UTC`，或没有时区的 asctime；解析后再要求偏移为零。这比 v4.1 的 C2「时区只认字面 `GMT`」多了 `UTC`（标准库对 RFC850 接受它，偏移为零），是同一规则的完整写法。
+2. **传输层会悄悄重发**。HTTP/1.1 上复用的连接在对端还没回任何字节就断开时，标准库的传输层会自己重发一次请求：不经过调用方的节流、计数与存证。在桩上实测：一次「断连」之后下载成功，调用方只记到 3 次尝试，桩被打了 4 次。这与「尝试次数等于证据份数」「每次尝试都存证」相悖。处置：`wire.NewClient` 关闭连接复用（`DisableKeepAlives`），每个请求都用新连接，重发就只有调用方自己的那一种。代价是每次请求多一次握手（31 天 149 次，每次约零点几秒，且本来就受 250 毫秒节流）。**这超出了 v4「克隆标准库的默认传输」的字面范围，已在实施后请开发席与安全席确认；确认前按本条执行。**
+3. **Go 的 HTTP 服务器自动加 `Date` 头**。桩要造「日期形态而没有 `Date` 头」的情形，得显式把 `Date` 设成空。
+4. **`url.Parse` 会放过空端口**（`https://host:`，`Port()` 返回空串），已单独判。
+
+**黄金样例**（`TestExportGoldenEvidence` 在 HTTP/2 桩上导出；场景是第 1 次尝试 429、等 5 秒后第 2 次成功。只有端口与 `date` 的真实时间是桩决定的，其余都是字面值）：
+
+`raw/0001.meta.json`：
+
+```json
+{
+  "schema_version": 1,
+  "sequence": 1,
+  "page": 1,
+  "attempt": 1,
+  "method": "GET",
+  "url": "https://127.0.0.1:46347/api/v5/market/history-candles?instId=BTC-USDT&bar=1m&limit=300&after=1735689780000",
+  "sent_at": "2026-11-25T22:00:00.000Z",
+  "received_at": "2026-11-25T22:00:00.000Z",
+  "proto": "HTTP/2.0",
+  "status": 429,
+  "headers": [
+    [
+      "content-length",
+      "42"
+    ],
+    [
+      "content-type",
+      "application/json"
+    ],
+    [
+      "date",
+      "Wed, 25 Nov 2026 22:00:00 GMT"
+    ],
+    [
+      "retry-after",
+      "5"
+    ]
+  ],
+  "headers_truncated": false,
+  "body_bytes": 42,
+  "body_sha256": "96f930ed1058d784ae8bf3387e90fdf900899c56327c397effb57313fadcf150",
+  "body_complete": true,
+  "error": ""
+}
+```
+
+`raw/0001.body`：`{"code":"50011","msg":"Too Many Requests"}`。`raw/0002.meta.json` 与上面同构：`sequence` 2、`attempt` 2，`sent_at` 与 `received_at` 都是 `2026-11-25T22:00:05.000Z`（`Retry-After` 的 5 秒恰是一次 `Sleep`），`status` 200，`body_bytes` 326，`body_sha256` 是 `467d4f07…a5bb9`；`raw/0002.body` 是三行的正常页。
+
+八项定稿口径：字段名与键序即上面的结构；时刻是 UTC 到毫秒；状态码是整数，没有响应时为 0；响应头是「键、值」对的列表，超出 64 条时只留前 64 条并置 `headers_truncated`；完整性是布尔量 `body_complete`，错误说明是字符串 `error`（净化后，无错为空串）；地址是基址去尾斜杠、加路径与四个参数；`body_bytes` 与 `body_sha256` 指读到并保存的字节（可能是部分正文）。证据的 JSON 不做 HTML 转义（地址里的 `&` 不写成 `\u0026`）。
+
+**过程中的失误**：几份测试文件的首稿留过没写完的占位（引用不存在的名字、空的辅助方法、重复声明），都是 `go vet` 与第一次运行时暴露的，逐处改掉后才通过；有两次补丁脚本因 `gofmt` 把单行函数拆成多行或合并相邻字符串而没匹配上，改用按位置或编辑工具。没有让错误的断言通过。
+
+**关键命令与结果**：`gofmt -l` 为空；`go build ./...`、`go vet ./...` 退出 0；`go test -count=1 ./...` 十个有测试的包全部 `ok`；用例数 305（`wire` 7、`source/okx` 22，其子用例 160 余个）；`go test -race` 在两个新包上通过（`okx` 11.8 秒）。两个守卫通过：`wire` 只依赖 `clock`、`domain`、`outdir`。
+
+**状态**：S4-3 完成。两个待办：关闭连接复用一事待开发席与安全席确认；上游类与数据类消息的逐字定稿在 S4-4 取自实际输出后由产品席逐条过目。
