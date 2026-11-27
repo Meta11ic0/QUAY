@@ -1,0 +1,12 @@
+{
+  "mode": "strategy",
+  "strategy": {"id": "sma-target-v1", "params": {"period": 2, "long_target_base": "1.00000000"}},
+  "initial_cash": "1000.00000000",
+  "max_position_base": "1.00000000",
+  "qty_step_base": "1.00000000",
+  "price_step_quote": "0.01000000",
+  "min_order_base": "1.00000000",
+  "fee_bps": 10,
+  "slippage_bps": 5,
+  "latency_ms": 0
+}

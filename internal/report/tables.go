@@ -65,7 +65,7 @@ func signalTable(res engine.Result, base string) Table {
 		ordered[o.Source+"/"+o.SignalID] = true
 	}
 	for _, s := range res.Signals {
-		if ordered[s.Source+"/"+s.ID] {
+		if s.Result == domain.ResultAccepted && ordered[s.Source+"/"+s.ID] {
 			continue
 		}
 		t.Rows = append(t.Rows, []string{
@@ -94,7 +94,7 @@ func cell(texts map[string]string, code string) string {
 func qualityOf(in Input, sampled bool, kept int) Quality {
 	meta, cfg, res := in.Meta, in.Config, in.Result
 	n := len(in.Bars)
-	unit, base := meta.QuoteUnit, meta.BaseUnit
+	base, unit := displayUnits(meta)
 	q := Quality{GapCount: len(in.Gaps)}
 	row := func(label, value string) { q.Rows = append(q.Rows, KV{Label: label, Value: value}) }
 	var zeroVol int64

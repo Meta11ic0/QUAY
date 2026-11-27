@@ -20,6 +20,8 @@ const MaxHeaderBytes = 64 << 10
 //   - 不设 Cookie；证书一律按系统或注入的根证书校验。
 //
 // roots 为 nil 时用系统的根证书。timeout 是每次请求的总预算，覆盖 DNS、连接、握手、响应头与正文。
+// 调用方若给请求挂了更早或相同到期的 context（source/okx 的每次尝试都会这样做），标准库就不再加自己的截止时间，
+// 这时超时的错误值是 context deadline exceeded；timeout 只在调用方没挂、或挂得更晚时才生效。
 func NewClient(roots *x509.CertPool, timeout time.Duration) *http.Client {
 	t := http.DefaultTransport.(*http.Transport).Clone()
 	t.DisableCompression = true

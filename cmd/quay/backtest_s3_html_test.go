@@ -270,17 +270,53 @@ func TestS3GapBreaksLines(t *testing.T) {
 	}
 }
 
+// 同键重复信号只有首条进入订单，重复行仍保留在报告的信号表中。
+func TestBacktestHTMLKeepsDuplicateSignal(t *testing.T) {
+	w := newWS(t)
+	lines := strings.Split(strings.TrimSuffix(mustRead(t, goldenSignalsCSV), "\n"), "\n")
+	signals := w.write(t, "duplicates.csv", strings.Join([]string{lines[0], lines[1], lines[1], lines[2]}, "\n")+"\n")
+	out := filepath.Join(w.root, "duplicate-run")
+	stdout, stderr, code := runBT(t, "--dataset", w.data, "--config", goldenSignalsSettings,
+		"--signals", signals, "--out", out)
+	if code != 0 || !strings.Contains(stdout, "signals=3 fills=2 final_equity=1005.40100000") {
+		t.Fatalf("回测结果不符: code=%d stdout=%q stderr=%q", code, stdout, stderr)
+	}
+	wantSignals := "source,id,event_time_ms,available_at_ms,target_base,result,reason\n" +
+		"fixture,buy-1,1735689660000,1735689660000,1.00000000,accepted,\n" +
+		"fixture,buy-1,1735689660000,1735689660000,1.00000000,duplicate,\n" +
+		"fixture,sell-1,1735689780000,1735689780000,0.00000000,accepted,\n"
+	if got := mustRead(t, filepath.Join(out, "signals.csv")); got != wantSignals {
+		t.Errorf("信号账本不符:\n%s", got)
+	}
+	html := mustRead(t, filepath.Join(out, "report.html"))
+	if got := tableFragment(t, html, "orders"); !strings.Contains(got, "<caption>订单（2 行）</caption>") {
+		t.Errorf("应只保留两条原有订单: %s", got)
+	}
+	want := `<tbody><tr><td>fixture</td><td>buy-1</td><td>2025-01-01T00:01:00Z</td><td>2025-01-01T00:01:00Z</td><td>1.00000000</td><td>重复（duplicate）</td><td>—</td></tr></tbody>`
+	if got := tableFragment(t, html, "signals"); !strings.Contains(got, want) {
+		t.Errorf("信号表应仅保留重复信号这一行: %s", got)
+	}
+	if strings.Contains(html, "每条信号都进入了订单") {
+		t.Error("有重复信号时不应显示空表提示")
+	}
+}
+
 // 专项三：无外部资源，含注入探针。市场名取 "><script>，输出里不能出现 script 元素，且仍良构。
 func TestS3NoExternalResourcesProbe(t *testing.T) {
 	w := newWS(t)
 	d := filepath.Join(w.root, "probe")
 	lines := w.goldenBarLines(t)
-	writeDataset(t, d, lines[1:], "dense", "historical-close", at(0), at(5), 0, 5)
-	// fixture 来源的市场名是固定值；换成 okx-rest 来源后市场名是自由文本。
+	writeDataset(t, d, lines[1:], "sparse", "historical-close", at(0), at(5), 0, 5)
+	// VoyageFeed 的市场名来自输入，报告应按文本呈现。
 	raw := mustRead(t, filepath.Join(d, "dataset.json"))
-	raw = strings.Replace(raw, `"source": "fixture"`, `"source": "okx-rest"`, 1)
-	meta := strings.Replace(raw, `"market": "fixture-spot"`, `"market": "\"><script>alert(1)</script>"`, 1)
-	if strings.Count(meta, "okx-rest") != 1 || !strings.Contains(meta, "<script>") {
+	meta := strings.NewReplacer(
+		`"source": "fixture"`, `"source": "voyagefeed-rest"`,
+		`"market": "fixture-spot"`, `"market": "\"><script>alert(1)</script>"`,
+		`"instrument": "BTC-USDT"`, `"instrument": "D14001F4649BOP"`,
+		`"base_unit": "BTC"`, `"base_unit": "SHARE"`,
+		`"quote_unit": "USDT"`, `"quote_unit": "SIM"`,
+	).Replace(raw)
+	if strings.Count(meta, "voyagefeed-rest") != 1 || !strings.Contains(meta, "<script>") {
 		t.Fatal("准备数据有误：没有改到来源与市场名")
 	}
 	if err := os.WriteFile(filepath.Join(d, "dataset.json"), []byte(meta), 0o644); err != nil {

@@ -23,14 +23,6 @@ func runBoth(t *testing.T, f func(t *testing.T, h2 bool)) {
 	}
 }
 
-func pageOf(bars ...stubBar) string {
-	lits := make([]string, len(bars))
-	for i, b := range bars {
-		lits[i] = b.lit()
-	}
-	return `{"code":"0","msg":"","data":[` + strings.Join(lits, ",") + `]}`
-}
-
 func wantOK(t *testing.T, res *Result, fault *domain.Fault, bars, pages int) {
 	t.Helper()
 	if fault != nil {
@@ -68,13 +60,13 @@ func TestDownloadPages(t *testing.T) {
 		res, fault := r.run(t, m(0), m(8))
 		wantOK(t, res, fault, 8, 3)
 		want := []string{fmt.Sprint(m(8)), fmt.Sprint(m(5)), fmt.Sprint(m(2))}
-		if got := r.ex.afters(); strings.Join(got, ",") != strings.Join(want, ",") {
+		if got := r.ex.Afters(); strings.Join(got, ",") != strings.Join(want, ",") {
 			t.Errorf("请求日志不符:\n got %v\nwant %v", got, want)
 		}
 		if slept := r.clock.Slept(); fmt.Sprint(slept) != fmt.Sprint([]time.Duration{250 * time.Millisecond, 250 * time.Millisecond}) {
 			t.Errorf("睡眠记录不符: %v", slept)
 		}
-		starts := r.ex.starts()
+		starts := r.ex.Starts()
 		if len(starts) != 3 || !starts[0].Equal(baseTime) {
 			t.Errorf("应有 3 次请求，首个请求前不应推进时钟: %v", starts)
 		}
@@ -119,15 +111,32 @@ func TestDownloadInPagePermutations(t *testing.T) {
 		lim := DefaultLimits()
 		lim.PageLimit = 3
 		r := newRig(t, false, bars, lim)
-		r.ex.perm = p
+		r.ex.Perm = p
 		res, fault := r.run(t, m(0), m(6))
 		wantOK(t, res, fault, 6, 2)
 		got := fmt.Sprint(res.Bars)
 		if i == 0 {
-			want, wantLog = got, r.ex.afters()
-		} else if got != want || strings.Join(r.ex.afters(), ",") != strings.Join(wantLog, ",") {
+			want, wantLog = got, r.ex.Afters()
+		} else if got != want || strings.Join(r.ex.Afters(), ",") != strings.Join(wantLog, ",") {
 			t.Errorf("排列 %v 的结果或请求日志不同", p)
 		}
+	}
+}
+
+func TestDownloadEpochPage(t *testing.T) {
+	for _, perm := range [][]int{{2, 1, 0}, {1, 2, 0}, {0, 1, 2}} {
+		t.Run(fmt.Sprint(perm), func(t *testing.T) {
+			r := newRig(t, false, series(0, 3), DefaultLimits())
+			r.ex.Perm = perm
+			res, fault := r.run(t, 0, 180000)
+			if fault != nil || res.Attempts != 1 || res.MinOpenMS != 0 || len(res.Bars) != 3 ||
+				res.Bars[0].OpenTimeMS != 0 || res.Bars[2].CloseTimeMS != 180000 {
+				t.Fatalf("纪元开盘应在一页内取齐: %+v, %v", res, fault)
+			}
+			if got := r.ex.Afters(); len(got) != 1 || got[0] != "180000" {
+				t.Errorf("请求游标应只有窗口终点: %v", got)
+			}
+		})
 	}
 }
 
@@ -145,7 +154,7 @@ func TestDownloadThrottle(t *testing.T) {
 		lim := DefaultLimits()
 		lim.PageLimit = 3
 		r := newRig(t, false, series(m(0), 10), lim)
-		r.ex.advance = c.handle
+		r.ex.Advance = c.handle
 		res, fault := r.run(t, m(0), m(10))
 		wantOK(t, res, fault, 10, 4)
 		if got := r.clock.Slept(); fmt.Sprint(got) != fmt.Sprint(c.want) {
@@ -156,7 +165,7 @@ func TestDownloadThrottle(t *testing.T) {
 	lim := DefaultLimits()
 	lim.Backoff = []time.Duration{100 * time.Millisecond}
 	r := newRig(t, false, series(m(0), 3), lim)
-	r.ex.script[1] = script{status: http.StatusTooManyRequests, body: []byte(`{}`)}
+	r.ex.Script[1] = script{Status: http.StatusTooManyRequests, Body: []byte(`{}`)}
 	res, fault := r.run(t, m(0), m(3))
 	if fault != nil || res.Attempts != 2 || res.Retries != 1 {
 		t.Fatalf("应重试一次后成功: %v %+v", fault, res)
@@ -171,20 +180,20 @@ func TestDownloadThrottle(t *testing.T) {
 func TestDownloadRetryThenSuccess(t *testing.T) {
 	runBoth(t, func(t *testing.T, h2 bool) {
 		cases := map[string]script{
-			"429":       {status: http.StatusTooManyRequests, body: []byte(`{"code":"50011","msg":"x"}`)},
-			"500":       {status: http.StatusInternalServerError, body: []byte(`<html>oops</html>`)},
-			"503":       {status: http.StatusServiceUnavailable, body: []byte(``)},
-			"断连":        {behavior: "abort"},
-			"超时":        {behavior: "hang"},
-			"读正文超时":     {behavior: "hangBody", partial: []byte(`{"code":"0","data":[`)},
-			"传输层截断":     {behavior: "shortBody", partial: []byte(`{"code":"0","data":[["1795644300000"`)},
-			"声明长度没收齐":   {behavior: "shortBody", declared: 5000, partial: []byte(`{"code":"0","data":[["1795644300000"`)},
-			"业务码 50011": {body: []byte(`{"code":"50011","msg":"too many requests"}`)},
+			"429":       {Status: http.StatusTooManyRequests, Body: []byte(`{"code":"50011","msg":"x"}`)},
+			"500":       {Status: http.StatusInternalServerError, Body: []byte(`<html>oops</html>`)},
+			"503":       {Status: http.StatusServiceUnavailable, Body: []byte(``)},
+			"断连":        {Behavior: "abort"},
+			"超时":        {Behavior: "hang"},
+			"读正文超时":     {Behavior: "hangBody", Partial: []byte(`{"code":"0","data":[`)},
+			"传输层截断":     {Behavior: "shortBody", Partial: []byte(`{"code":"0","data":[["1795644300000"`)},
+			"声明长度没收齐":   {Behavior: "shortBody", Declared: 5000, Partial: []byte(`{"code":"0","data":[["1795644300000"`)},
+			"业务码 50011": {Body: []byte(`{"code":"50011","msg":"too many requests"}`)},
 		}
 		for name, sc := range cases {
 			t.Run(name, func(t *testing.T) {
 				r := newRig(t, h2, series(m(0), 3), smallLimits())
-				r.ex.script[1] = sc
+				r.ex.Script[1] = sc
 				res, fault := r.run(t, m(0), m(3))
 				if fault != nil {
 					t.Fatalf("应重试一次后成功: %s | %s", fault.Reason, fault.Message)
@@ -202,9 +211,9 @@ func TestDownloadRetryThenSuccess(t *testing.T) {
 		}
 		t.Run("混合序列", func(t *testing.T) {
 			r := newRig(t, h2, series(m(0), 3), smallLimits())
-			r.ex.script[1] = script{status: http.StatusTooManyRequests, body: []byte(`{}`)}
-			r.ex.script[2] = script{status: http.StatusBadGateway, body: []byte(`{}`)}
-			r.ex.script[3] = script{behavior: "abort"}
+			r.ex.Script[1] = script{Status: http.StatusTooManyRequests, Body: []byte(`{}`)}
+			r.ex.Script[2] = script{Status: http.StatusBadGateway, Body: []byte(`{}`)}
+			r.ex.Script[3] = script{Behavior: "abort"}
 			res, fault := r.run(t, m(0), m(3))
 			if fault != nil || res.Attempts != 4 || res.Retries != 3 || res.Pages != 1 {
 				t.Fatalf("应 4 次尝试后成功: 尝试 %d、重试 %d、页 %d、%d 根、%v", res.Attempts, res.Retries, res.Pages, len(res.Bars), fault)
@@ -216,6 +225,12 @@ func TestDownloadRetryThenSuccess(t *testing.T) {
 			if len(metas) != 4 || metas[3].Attempt != 4 || metas[3].Page != 1 {
 				t.Errorf("证据应记录第 1 页的 4 次尝试: %+v", metas)
 			}
+			// 连接不复用：桩被打了 4 次、调用方记了 4 次尝试、有 4 份证据，三者相等。
+			// 没有这一条，标准库在复用连接上的悄悄重发会让桩比调用方多 1 次。
+			if r.ex.Hits() != res.Attempts || r.ex.Hits() != len(metas) {
+				t.Errorf("桩命中 %d 次、尝试 %d 次、证据 %d 份，三者应相等", r.ex.Hits(), res.Attempts, len(metas))
+			}
+			noBadRequests(t, r)
 		})
 	})
 }
@@ -225,20 +240,20 @@ func TestDownloadRetryBudgetPerRequest(t *testing.T) {
 	r := newRig(t, false, series(m(0), 6), smallLimits())
 	r.lim.MaxRetries = 1
 	r.lim.PageLimit = 3
-	r.ex.script[1] = script{status: http.StatusTooManyRequests, body: []byte(`{}`)}     // 第 1 页的第 1 次
-	r.ex.script[3] = script{status: http.StatusInternalServerError, body: []byte(`{}`)} // 第 2 页的第 1 次
+	r.ex.Script[1] = script{Status: http.StatusTooManyRequests, Body: []byte(`{}`)}     // 第 1 页的第 1 次
+	r.ex.Script[3] = script{Status: http.StatusInternalServerError, Body: []byte(`{}`)} // 第 2 页的第 1 次
 	res, fault := r.run(t, m(0), m(6))
 	if fault != nil || res.Attempts != 4 || res.Pages != 2 || res.Retries != 2 {
 		t.Fatalf("两页应各用掉自己的 1 次重试: %v %+v", fault, res)
 	}
 	r = newRig(t, false, series(m(0), 3), smallLimits())
 	r.lim.MaxRetries = 1
-	r.ex.script[1] = script{status: http.StatusTooManyRequests, body: []byte(`{}`)}
-	r.ex.script[2] = script{status: http.StatusTooManyRequests, body: []byte(`{}`)}
+	r.ex.Script[1] = script{Status: http.StatusTooManyRequests, Body: []byte(`{}`)}
+	r.ex.Script[2] = script{Status: http.StatusTooManyRequests, Body: []byte(`{}`)}
 	res, fault = r.run(t, m(0), m(3))
 	wantFault(t, res, fault, domain.ReasonUpstreamRateLimited, 3)
-	if r.ex.hits != 2 {
-		t.Errorf("预算为 1 时只应再试 1 次: %d", r.ex.hits)
+	if r.ex.Hits() != 2 {
+		t.Errorf("预算为 1 时只应再试 1 次: %d", r.ex.Hits())
 	}
 }
 
@@ -249,17 +264,17 @@ func TestDownloadRetryExhausted(t *testing.T) {
 			name, reason, where, pointer string
 			sc                           script
 		}{
-			{"429 耗尽", domain.ReasonUpstreamRateLimited, "request 4", "原文见 /o/ds/raw/0004.body", script{status: http.StatusTooManyRequests, body: []byte(`{}`)}},
-			{"500 耗尽", domain.ReasonUpstreamHTTP, "request 4", "原文见 /o/ds/raw/0004.body", script{status: http.StatusInternalServerError, body: []byte(`{}`)}},
-			{"断连耗尽", domain.ReasonUpstreamNetwork, "request 4", "记录见 /o/ds/raw/0004.meta.json", script{behavior: "abort"}},
-			{"超时耗尽", domain.ReasonUpstreamTimeout, "request 4", "记录见 /o/ds/raw/0004.meta.json", script{behavior: "hang"}},
-			{"成帧层截断耗尽", domain.ReasonUpstreamBodyTruncated, "request 4", "已收到的部分见 /o/ds/raw/0004.body", script{behavior: "shortBody", partial: []byte(`{"code":"0","data":[["1795644300000"}`)}},
+			{"429 耗尽", domain.ReasonUpstreamRateLimited, "request 4", "原文见 /o/ds/raw/0004.body", script{Status: http.StatusTooManyRequests, Body: []byte(`{}`)}},
+			{"500 耗尽", domain.ReasonUpstreamHTTP, "request 4", "原文见 /o/ds/raw/0004.body", script{Status: http.StatusInternalServerError, Body: []byte(`{}`)}},
+			{"断连耗尽", domain.ReasonUpstreamNetwork, "request 4", "记录见 /o/ds/raw/0004.meta.json", script{Behavior: "abort"}},
+			{"超时耗尽", domain.ReasonUpstreamTimeout, "request 4", "记录见 /o/ds/raw/0004.meta.json", script{Behavior: "hang"}},
+			{"成帧层截断耗尽", domain.ReasonUpstreamBodyTruncated, "request 4", "已收到的部分见 /o/ds/raw/0004.body", script{Behavior: "shortBody", Partial: []byte(`{"code":"0","data":[["1795644300000"}`)}},
 		}
 		for _, c := range cases {
 			t.Run(c.name, func(t *testing.T) {
 				r := newRig(t, h2, series(m(0), 3), smallLimits())
 				for i := 1; i <= 4; i++ {
-					r.ex.script[i] = c.sc
+					r.ex.Script[i] = c.sc
 				}
 				res, fault := r.run(t, m(0), m(3))
 				f := wantFault(t, res, fault, c.reason, 3)
@@ -269,60 +284,88 @@ func TestDownloadRetryExhausted(t *testing.T) {
 				if slept := r.clock.Slept(); fmt.Sprint(slept) != fmt.Sprint([]time.Duration{time.Second, 2 * time.Second, 4 * time.Second}) {
 					t.Errorf("睡眠应恰为 1、2、4 秒: %v", slept)
 				}
-				if r.ex.hits != 4 || len(r.metas(t)) != 4 {
-					t.Errorf("应恰 4 次尝试: 命中 %d", r.ex.hits)
+				if r.ex.Hits() != 4 || len(r.metas(t)) != 4 {
+					t.Errorf("应恰 4 次尝试: 命中 %d", r.ex.Hits())
 				}
-				if !strings.HasSuffix(f.Message, "已重试 3 次（等待 1 秒、2 秒、4 秒）；"+c.pointer) {
+				// 网络类的系统错误原文排在证据指向之后，所以这里用包含而不是结尾。
+				if !strings.Contains(f.Message, "此前已重试 3 次（等待 1 秒、2 秒、4 秒）；"+c.pointer) {
 					t.Errorf("消息结尾不符: %s", f.Message)
 				}
 				if !strings.HasPrefix(f.Message, "（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 4 次请求（第 1 页的第 4 次尝试）") &&
 					!strings.Contains(f.Message, "（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 4 次请求（第 1 页的第 4 次尝试）") {
 					t.Errorf("消息应含区间与位置: %s", f.Message)
 				}
-				if c.reason == domain.ReasonUpstreamHTTP && !strings.Contains(f.Message, "仍是 HTTP 500") {
+				if c.reason == domain.ReasonUpstreamHTTP && (!strings.Contains(f.Message, "仍是 HTTP 500") ||
+					!strings.HasPrefix(f.Message, "上游返回 HTTP 500（区间")) {
 					t.Errorf("5xx 耗尽应写最后一次的状态: %s", f.Message)
 				}
 			})
 		}
+		t.Run("超时、502、截断、502", func(t *testing.T) {
+			// v4 第二节点名的序列：中间夹着别的失败，不能写「仍是」。
+			r := newRig(t, h2, series(m(0), 3), smallLimits())
+			r.ex.Script[1] = script{Behavior: "hang"}
+			r.ex.Script[2] = script{Status: http.StatusBadGateway, Body: []byte(`{}`)}
+			r.ex.Script[3] = script{Behavior: "shortBody", Partial: []byte(`{"code":"0","data":[["1"`)}
+			r.ex.Script[4] = script{Status: http.StatusBadGateway, Body: []byte(`{}`)}
+			res, fault := r.run(t, m(0), m(3))
+			f := wantFault(t, res, fault, domain.ReasonUpstreamHTTP, 3)
+			if !strings.Contains(f.Message, "第 4 次请求（第 1 页的第 4 次尝试）最后一次为 HTTP 502；此前已重试 3 次（等待 1 秒、2 秒、4 秒）") ||
+				strings.Contains(f.Message, "仍是") || f.Location != "request 4" {
+				t.Errorf("混合序列应写「最后一次为」: %s", f.Message)
+			}
+		})
+		t.Run("5xx 中途变过", func(t *testing.T) {
+			// 各次的状态不同：写「最后一次为」，不写「仍是」。
+			r := newRig(t, h2, series(m(0), 3), smallLimits())
+			for i, status := range []int{500, 502, 503, 502} {
+				r.ex.Script[i+1] = script{Status: status, Body: []byte(`{}`)}
+			}
+			res, fault := r.run(t, m(0), m(3))
+			f := wantFault(t, res, fault, domain.ReasonUpstreamHTTP, 3)
+			if !strings.Contains(f.Message, "第 4 次请求（第 1 页的第 4 次尝试）最后一次为 HTTP 502") || strings.Contains(f.Message, "仍是") {
+				t.Errorf("状态变过应写「最后一次为」: %s", f.Message)
+			}
+		})
 	})
 }
 
 // 不重试：400、403、其余业务码、3xx、停滞、条数超限、JSON 层截断、Retry-After 超过 60 秒，恰 1 次尝试、不睡。
 func TestDownloadNoRetry(t *testing.T) {
 	runBoth(t, func(t *testing.T, h2 bool) {
-		row := stubBar{ms: m(3), o: "1", h: "2", l: "0.5", c: "1.5", v: "1", confirm: "1"}
+		row := stubBar{MS: m(3), O: "1", H: "2", L: "0.5", C: "1.5", V: "1", Confirm: "1"}
 		over := `{"code":"0","data":[` + strings.Join(repeatRow(rowLit(fmt.Sprint(m(0))), 301), ",") + `]}`
 		cases := []struct {
 			name, reason string
 			sc           script
 		}{
-			{"400", domain.ReasonUpstreamHTTP, script{status: http.StatusBadRequest, body: []byte(`{}`)}},
-			{"403", domain.ReasonUpstreamHTTP, script{status: http.StatusForbidden, body: []byte(`{}`)}},
-			{"404", domain.ReasonUpstreamHTTP, script{status: http.StatusNotFound, body: []byte(`{}`)}},
-			{"204", domain.ReasonUpstreamHTTP, script{status: http.StatusNoContent}},
-			{"业务码", domain.ReasonUpstreamBusiness, script{body: []byte(`{"code":"51001","msg":"instrument does not exist"}`)}},
-			{"游标停滞", domain.ReasonUpstreamPageStalled, script{body: []byte(pageOf(row))}},
-			{"条数超限", domain.ReasonUpstreamRowsOverLimit, script{body: []byte(over)}},
-			{"JSON 层截断", domain.ReasonUpstreamBodyTruncated, script{body: []byte(`{"code":"0","data":[["1"`)}},
-			{"Retry-After 超过 60 秒", domain.ReasonUpstreamRateLimited, script{status: http.StatusTooManyRequests, header: map[string]string{"Retry-After": "61"}, body: []byte(`{}`)}},
-			{"5xx 上 Retry-After 超过 60 秒", domain.ReasonUpstreamHTTP, script{status: http.StatusServiceUnavailable, header: map[string]string{"Retry-After": "120"}, body: []byte(`{}`)}},
-			{"301", domain.ReasonUpstreamHTTP, script{status: http.StatusMovedPermanently, header: map[string]string{"Location": "/canary"}, body: []byte(`{}`)}},
-			{"gzip", domain.ReasonUpstreamBadResponse, script{header: map[string]string{"Content-Encoding": "gzip"}, body: []byte{0x1f, 0x8b, 1, 2, 3}}},
+			{"400", domain.ReasonUpstreamHTTP, script{Status: http.StatusBadRequest, Body: []byte(`{}`)}},
+			{"403", domain.ReasonUpstreamHTTP, script{Status: http.StatusForbidden, Body: []byte(`{}`)}},
+			{"404", domain.ReasonUpstreamHTTP, script{Status: http.StatusNotFound, Body: []byte(`{}`)}},
+			{"204", domain.ReasonUpstreamHTTP, script{Status: http.StatusNoContent}},
+			{"业务码", domain.ReasonUpstreamBusiness, script{Body: []byte(`{"code":"51001","msg":"instrument does not exist"}`)}},
+			{"游标停滞", domain.ReasonUpstreamPageStalled, script{Body: []byte(pageOf(row))}},
+			{"条数超限", domain.ReasonUpstreamRowsOverLimit, script{Body: []byte(over)}},
+			{"JSON 层截断", domain.ReasonUpstreamBodyTruncated, script{Body: []byte(`{"code":"0","data":[["1"`)}},
+			{"Retry-After 超过 60 秒", domain.ReasonUpstreamRateLimited, script{Status: http.StatusTooManyRequests, Header: map[string]string{"Retry-After": "61"}, Body: []byte(`{}`)}},
+			{"5xx 上 Retry-After 超过 60 秒", domain.ReasonUpstreamHTTP, script{Status: http.StatusServiceUnavailable, Header: map[string]string{"Retry-After": "120"}, Body: []byte(`{}`)}},
+			{"301", domain.ReasonUpstreamHTTP, script{Status: http.StatusMovedPermanently, Header: map[string]string{"Location": "/canary"}, Body: []byte(`{}`)}},
+			{"gzip", domain.ReasonUpstreamBadResponse, script{Header: map[string]string{"Content-Encoding": "gzip"}, Body: []byte{0x1f, 0x8b, 1, 2, 3}}},
 		}
 		for _, c := range cases {
 			t.Run(c.name, func(t *testing.T) {
 				r := newRig(t, h2, series(m(0), 3), smallLimits())
-				r.ex.script[1] = c.sc
+				r.ex.Script[1] = c.sc
 				res, fault := r.run(t, m(0), m(3))
 				f := wantFault(t, res, fault, c.reason, 3)
-				if r.ex.hits != 1 || len(r.clock.Slept()) != 0 || f.Location != "request 1" {
-					t.Errorf("应恰 1 次尝试、不睡: 命中 %d、睡眠 %v、位置 %q", r.ex.hits, r.clock.Slept(), f.Location)
+				if r.ex.Hits() != 1 || len(r.clock.Slept()) != 0 || f.Location != "request 1" {
+					t.Errorf("应恰 1 次尝试、不睡: 命中 %d、睡眠 %v、位置 %q", r.ex.Hits(), r.clock.Slept(), f.Location)
 				}
 				if !strings.Contains(f.Message, "；不重试；") {
 					t.Errorf("消息应写不重试: %s", f.Message)
 				}
-				if r.ex.other != 0 {
-					t.Errorf("不应跟随重定向去打别的路径: %d", r.ex.other)
+				if r.ex.Other() != 0 {
+					t.Errorf("不应跟随重定向去打别的路径: %d", r.ex.Other())
 				}
 			})
 		}
@@ -334,8 +377,8 @@ func TestDownloadNoRetry(t *testing.T) {
 				Clock: r.clock, Evidence: wire.NewRecorder(r.fs, "/o/ds", r.clock), OutDir: "/o/ds"}
 			res, fault := Download(in)
 			f := wantFault(t, res, fault, domain.ReasonUpstreamNetwork, 3)
-			if r.ex.hits != 0 || len(r.clock.Slept()) != 0 || !strings.Contains(f.Message, "TLS 证书校验失败") {
-				t.Errorf("证书校验失败应不重试、也到不了桩: 命中 %d、睡眠 %v、消息 %s", r.ex.hits, r.clock.Slept(), f.Message)
+			if r.ex.Hits() != 0 || len(r.clock.Slept()) != 0 || !strings.Contains(f.Message, "TLS 证书校验失败") {
+				t.Errorf("证书校验失败应不重试、也到不了桩: 命中 %d、睡眠 %v、消息 %s", r.ex.Hits(), r.clock.Slept(), f.Message)
 			}
 		})
 	})
@@ -362,16 +405,16 @@ func TestDownloadRetryAfter(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			r := newRig(t, false, series(m(0), 3), smallLimits())
-			r.ex.script[1] = script{status: c.status, header: c.header, noDate: c.header["Date"] == "", body: []byte(`{}`)}
+			r.ex.Script[1] = script{Status: c.status, Header: c.header, NoDate: c.header["Date"] == "", Body: []byte(`{}`)}
 			res, fault := r.run(t, m(0), m(3))
 			if c.fail {
 				f := wantFault(t, res, fault, domain.ReasonUpstreamRateLimited, 3)
-				if r.ex.hits != 1 || len(r.clock.Slept()) != 0 || !strings.Contains(f.Message, "Retry-After 要求等待 61 秒，超过 60 秒上限，不重试") {
-					t.Errorf("61 秒应立即失败且不睡: 命中 %d、睡眠 %v、消息 %s", r.ex.hits, r.clock.Slept(), f.Message)
+				if r.ex.Hits() != 1 || len(r.clock.Slept()) != 0 || !strings.Contains(f.Message, "Retry-After 要求等待 61 秒，超过 60 秒上限；不重试；") {
+					t.Errorf("61 秒应立即失败且不睡: 命中 %d、睡眠 %v、消息 %s", r.ex.Hits(), r.clock.Slept(), f.Message)
 				}
 				return
 			}
-			if fault != nil || r.ex.hits != 2 {
+			if fault != nil || r.ex.Hits() != 2 {
 				t.Fatalf("应重试一次后成功: %v", fault)
 			}
 			if slept := r.clock.Slept(); fmt.Sprint(slept) != fmt.Sprint(c.want) {
@@ -382,29 +425,29 @@ func TestDownloadRetryAfter(t *testing.T) {
 	// 四次都是 429：第 1 次的 Retry-After 无法识别，其后三次是 0，所以各等退避的 1、2、4 秒。
 	unrecognized := newRig(t, false, series(m(0), 3), smallLimits())
 	for i := 1; i <= 4; i++ {
-		unrecognized.ex.script[i] = script{status: http.StatusTooManyRequests, header: map[string]string{"Retry-After": "0"}, body: []byte(`{}`)}
+		unrecognized.ex.Script[i] = script{Status: http.StatusTooManyRequests, Header: map[string]string{"Retry-After": "0"}, Body: []byte(`{}`)}
 	}
-	unrecognized.ex.script[1] = script{status: http.StatusTooManyRequests, header: map[string]string{"Retry-After": "abc", "Date": date}, body: []byte(`{}`)}
+	unrecognized.ex.Script[1] = script{Status: http.StatusTooManyRequests, Header: map[string]string{"Retry-After": "abc", "Date": date}, Body: []byte(`{}`)}
 	_, fault := unrecognized.run(t, m(0), m(3))
 	f := wantFault(t, nil, fault, domain.ReasonUpstreamRateLimited, 3)
-	if want := "已重试 3 次（等待 1 秒、2 秒、4 秒），Retry-After 无法识别，已按退避等待"; !strings.Contains(f.Message, want) {
+	if want := "此前已重试 3 次（等待 1 秒、2 秒、4 秒），Retry-After 无法识别，已按退避等待"; !strings.Contains(f.Message, want) {
 		t.Errorf("消息应含 %q: %s", want, f.Message)
 	}
 	longFirst := newRig(t, false, series(m(0), 3), smallLimits())
 	for i := 1; i <= 4; i++ {
-		longFirst.ex.script[i] = script{status: http.StatusTooManyRequests, header: map[string]string{"Retry-After": "0"}, body: []byte(`{}`)}
+		longFirst.ex.Script[i] = script{Status: http.StatusTooManyRequests, Header: map[string]string{"Retry-After": "0"}, Body: []byte(`{}`)}
 	}
-	longFirst.ex.script[1] = script{status: http.StatusTooManyRequests, header: map[string]string{"Retry-After": "5"}, body: []byte(`{}`)}
+	longFirst.ex.Script[1] = script{Status: http.StatusTooManyRequests, Header: map[string]string{"Retry-After": "5"}, Body: []byte(`{}`)}
 	_, fault = longFirst.run(t, m(0), m(3))
 	f = wantFault(t, nil, fault, domain.ReasonUpstreamRateLimited, 3)
-	if want := "已重试 3 次（等待 5 秒、2 秒、4 秒），其中第 1 次按 Retry-After 延长"; !strings.Contains(f.Message, want) {
+	if want := "此前已重试 3 次（等待 5 秒、2 秒、4 秒），其中第 1 次按 Retry-After 延长"; !strings.Contains(f.Message, want) {
 		t.Errorf("消息应含 %q: %s", want, f.Message)
 	}
 	noDate := newRig(t, false, series(m(0), 3), smallLimits())
 	for i := 1; i <= 4; i++ {
-		noDate.ex.script[i] = script{status: http.StatusTooManyRequests, header: map[string]string{"Retry-After": "0"}, body: []byte(`{}`)}
+		noDate.ex.Script[i] = script{Status: http.StatusTooManyRequests, Header: map[string]string{"Retry-After": "0"}, Body: []byte(`{}`)}
 	}
-	noDate.ex.script[1] = script{status: http.StatusTooManyRequests, header: map[string]string{"Retry-After": "Wed, 25 Nov 2026 22:00:07 GMT"}, noDate: true, body: []byte(`{}`)}
+	noDate.ex.Script[1] = script{Status: http.StatusTooManyRequests, Header: map[string]string{"Retry-After": "Wed, 25 Nov 2026 22:00:07 GMT"}, NoDate: true, Body: []byte(`{}`)}
 	_, fault = noDate.run(t, m(0), m(3))
 	f = wantFault(t, nil, fault, domain.ReasonUpstreamRateLimited, 3)
 	if !strings.Contains(f.Message, "Retry-After 的日期缺少可比的 Date 头，已按退避等待") {
@@ -431,8 +474,8 @@ func TestDownloadLimits(t *testing.T) {
 			}
 			if !c.ok {
 				wantFault(t, res, fault, domain.ReasonUpstreamBodyTooLarge, 3)
-				if r.ex.hits != 1 || int64(len(r.fs.data["/o/ds/raw/0001.body"])) != lim.MaxBodyBytes+1 {
-					t.Errorf("多一字节应恰读上限加一: 命中 %d、正文 %d 字节", r.ex.hits, len(r.fs.data["/o/ds/raw/0001.body"]))
+				if r.ex.Hits() != 1 || int64(len(r.fs.data["/o/ds/raw/0001.body"])) != lim.MaxBodyBytes+1 {
+					t.Errorf("多一字节应恰读上限加一: 命中 %d、正文 %d 字节", r.ex.Hits(), len(r.fs.data["/o/ds/raw/0001.body"]))
 				}
 			}
 		}
@@ -472,17 +515,30 @@ func TestDownloadLimits(t *testing.T) {
 		r = newRig(t, false, bars, lim)
 		res, fault = r.run(t, m(0), m(12))
 		f := wantFault(t, res, fault, domain.ReasonUpstreamBudgetExceeded, 3)
-		if r.ex.hits != 3 || f.Location != "request 3" || !strings.Contains(f.Message, "全部响应见 /o/ds/raw/") {
-			t.Errorf("第 4 次不应发出: 命中 %d、位置 %q、消息 %s", r.ex.hits, f.Location, f.Message)
+		if r.ex.Hits() != 3 || f.Location != "request 3" || !strings.Contains(f.Message, "全部响应见 /o/ds/raw/") {
+			t.Errorf("第 4 次不应发出: 命中 %d、位置 %q、消息 %s", r.ex.Hits(), f.Location, f.Message)
 		}
 		// 重试也计入：一次 429 用掉一次尝试，翻到第 3 页前就用完了 3 次。
 		lim.MaxAttempts = 3
 		r = newRig(t, false, bars, lim)
-		r.ex.script[1] = script{status: http.StatusTooManyRequests, body: []byte(`{}`)}
+		r.ex.Script[1] = script{Status: http.StatusTooManyRequests, Body: []byte(`{}`)}
 		res, fault = r.run(t, m(0), m(12))
 		wantFault(t, res, fault, domain.ReasonUpstreamBudgetExceeded, 3)
-		if r.ex.hits != 3 {
-			t.Errorf("重试应计入尝试次数: 命中 %d", r.ex.hits)
+		if r.ex.Hits() != 3 {
+			t.Errorf("重试应计入尝试次数: 命中 %d", r.ex.Hits())
+		}
+		// 上一次失败本该重试而次数已满：不再等、不再发，位置是那一次，消息带上它的结果。
+		lim.MaxAttempts = 3
+		r = newRig(t, false, bars, lim)
+		r.ex.Script[1] = script{Status: http.StatusTooManyRequests, Body: []byte(`{}`)}
+		r.ex.Script[3] = script{Status: http.StatusTooManyRequests, Body: []byte(`{}`)}
+		res, fault = r.run(t, m(0), m(12))
+		f = wantFault(t, res, fault, domain.ReasonUpstreamBudgetExceeded, 3)
+		// 睡眠只有第 1 次之后的 1 秒重试与第 2 页首次尝试前的 250 毫秒节流。
+		if r.ex.Hits() != 3 || f.Location != "request 3" ||
+			fmt.Sprint(r.clock.Slept()) != fmt.Sprint([]time.Duration{time.Second, 250 * time.Millisecond}) ||
+			!strings.Contains(f.Message, "第 3 次请求的结果是上游限流: 收到 HTTP 429") {
+			t.Errorf("次数已满时不为发不出的重试等待: 命中 %d、位置 %q、睡眠 %v、消息 %s", r.ex.Hits(), f.Location, r.clock.Slept(), f.Message)
 		}
 	})
 }
@@ -491,11 +547,11 @@ func TestDownloadLimits(t *testing.T) {
 func TestDownloadEmptyPageAndStall(t *testing.T) {
 	t.Run("首页为空", func(t *testing.T) {
 		r := newRig(t, false, series(m(0), 3), smallLimits())
-		r.ex.script[1] = script{body: []byte(`{"code":"0","data":[]}`)}
+		r.ex.Script[1] = script{Body: []byte(`{"code":"0","data":[]}`)}
 		res, fault := r.run(t, m(0), m(3))
 		f := wantFault(t, res, fault, domain.ReasonUpstreamEmptyPage, 3)
 		want := "上游返回空页（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 1 次请求（after=" +
-			fmt.Sprint(m(3)) + "）返回 0 条，区间内没有取到任何 K 线；不重试；原文见 /o/ds/raw/0001.body"
+			fmt.Sprint(m(3)) + "，即 2025-01-01T00:03:00Z）返回 0 条，区间内没有取到任何 K 线；不重试；原文见 /o/ds/raw/0001.body"
 		if f.Message != want || f.Location != "request 1" {
 			t.Errorf("消息不符:\n got %s\nwant %s", f.Message, want)
 		}
@@ -504,33 +560,33 @@ func TestDownloadEmptyPageAndStall(t *testing.T) {
 		r := newRig(t, false, series(m(5), 5), smallLimits()) // 只覆盖到 m(5)，窗口从 m(0) 开始
 		res, fault := r.run(t, m(0), m(10))
 		f := wantFault(t, res, fault, domain.ReasonUpstreamEmptyPage, 3)
-		if r.ex.hits != 2 || f.Location != "request 2" ||
+		if r.ex.Hits() != 2 || f.Location != "request 2" ||
 			!strings.Contains(f.Message, "未能到达 --from 2025-01-01T00:00:00Z；已取得的最早一根开盘于 2025-01-01T00:05:00Z，还差 5 分钟") {
-			t.Errorf("第 k 页为空不符: 命中 %d、位置 %q、消息 %s", r.ex.hits, f.Location, f.Message)
+			t.Errorf("第 k 页为空不符: 命中 %d、位置 %q、消息 %s", r.ex.Hits(), f.Location, f.Message)
 		}
 	})
 	t.Run("重试之后才空", func(t *testing.T) {
 		r := newRig(t, false, series(m(0), 3), smallLimits())
-		r.ex.script[1] = script{status: http.StatusTooManyRequests, body: []byte(`{}`)}
-		r.ex.script[2] = script{body: []byte(`{"code":"0","data":[]}`)}
+		r.ex.Script[1] = script{Status: http.StatusTooManyRequests, Body: []byte(`{}`)}
+		r.ex.Script[2] = script{Body: []byte(`{"code":"0","data":[]}`)}
 		res, fault := r.run(t, m(0), m(3))
 		f := wantFault(t, res, fault, domain.ReasonUpstreamEmptyPage, 3)
 		metas := r.metas(t)
 		if f.Location != "request 2" || len(metas) != 2 || metas[1].Page != 1 || metas[1].Attempt != 2 {
 			t.Errorf("位置应是第 2 次尝试（页序号仍是 1）: %q %+v", f.Location, metas)
 		}
-		if !strings.Contains(f.Message, "第 2 次请求（第 1 页的第 2 次尝试，after="+fmt.Sprint(m(3))+"）返回 0 条，区间内没有取到任何 K 线；已重试 1 次（等待 1 秒）") {
+		if !strings.Contains(f.Message, "第 2 次请求（第 1 页的第 2 次尝试，after="+fmt.Sprint(m(3))+"，即 2025-01-01T00:03:00Z）返回 0 条，区间内没有取到任何 K 线；此前已重试 1 次（等待 1 秒），这一次不再重试") {
 			t.Errorf("消息不符: %s", f.Message)
 		}
 	})
 	for name, ms := range map[string]int64{"等于游标": m(3), "大于游标": m(4)} {
 		t.Run("游标停滞，最小开盘"+name, func(t *testing.T) {
 			r := newRig(t, false, series(m(0), 3), smallLimits())
-			r.ex.script[1] = script{body: []byte(pageOf(stubBar{ms: ms, o: "1", h: "2", l: "0.5", c: "1.5", v: "1", confirm: "1"}))}
+			r.ex.Script[1] = script{Body: []byte(pageOf(stubBar{MS: ms, O: "1", H: "2", L: "0.5", C: "1.5", V: "1", Confirm: "1"}))}
 			res, fault := r.run(t, m(0), m(3))
 			f := wantFault(t, res, fault, domain.ReasonUpstreamPageStalled, 3)
-			if r.ex.hits != 1 || !strings.Contains(f.Message, "不早于游标，无法继续翻页") {
-				t.Errorf("停滞应立即失败: 命中 %d、消息 %s", r.ex.hits, f.Message)
+			if r.ex.Hits() != 1 || !strings.Contains(f.Message, "不早于游标，无法继续翻页") {
+				t.Errorf("停滞应立即失败: 命中 %d、消息 %s", r.ex.Hits(), f.Message)
 			}
 		})
 	}
@@ -539,12 +595,12 @@ func TestDownloadEmptyPageAndStall(t *testing.T) {
 // 同键不同值：先到的保留，错误点名两个版本出自哪次尝试。两个版本在同一次尝试里时只点名一份正文。
 func TestDownloadConflict(t *testing.T) {
 	bar := func(ms int64, v string) stubBar {
-		return stubBar{ms: ms, o: "1", h: "2", l: "0.5", c: "1.5", v: v, confirm: "1"}
+		return stubBar{MS: ms, O: "1", H: "2", L: "0.5", C: "1.5", V: v, Confirm: "1"}
 	}
 	t.Run("跨页", func(t *testing.T) {
 		r := newRig(t, false, series(m(0), 3), smallLimits())
-		r.ex.script[1] = script{body: []byte(pageOf(bar(m(2), "1.5"), bar(m(1), "1")))}
-		r.ex.script[2] = script{body: []byte(pageOf(bar(m(2), "9"), bar(m(0), "1")))}
+		r.ex.Script[1] = script{Body: []byte(pageOf(bar(m(2), "1.5"), bar(m(1), "1")))}
+		r.ex.Script[2] = script{Body: []byte(pageOf(bar(m(2), "9"), bar(m(0), "1")))}
 		res, fault := r.run(t, m(0), m(3))
 		f := wantFault(t, res, fault, domain.ReasonDataConflict, 2)
 		if f.Kind != domain.FaultInput || f.Location != fmt.Sprint(m(2)) || len(res.Bars) != 3 || res.Bars[2].Volume != fixed(t, "1.5") {
@@ -556,10 +612,10 @@ func TestDownloadConflict(t *testing.T) {
 	})
 	t.Run("同页", func(t *testing.T) {
 		r := newRig(t, false, series(m(0), 3), smallLimits())
-		r.ex.script[1] = script{body: []byte(pageOf(bar(m(2), "1.5"), bar(m(2), "9"), bar(m(1), "1"), bar(m(0), "1")))}
+		r.ex.Script[1] = script{Body: []byte(pageOf(bar(m(2), "1.5"), bar(m(2), "9"), bar(m(1), "1"), bar(m(0), "1")))}
 		res, fault := r.run(t, m(0), m(3))
 		f := wantFault(t, res, fault, domain.ReasonDataConflict, 2)
-		if !strings.Contains(f.Message, "出自第 1、1 次尝试；不重试；原文见 /o/ds/raw/0001.body；") || strings.Contains(f.Message, "0001.body、") {
+		if !strings.Contains(f.Message, "出自同一次尝试（第 1 次）；不重试；原文见 /o/ds/raw/0001.body；") || strings.Contains(f.Message, "0001.body、") {
 			t.Errorf("同页时应只点名一份正文: %s", f.Message)
 		}
 	})
@@ -574,14 +630,14 @@ func TestDownloadThirtyOneDays(t *testing.T) {
 	if fault != nil {
 		t.Fatalf("31 天应成功: %s", fault.Message)
 	}
-	if len(res.Bars) != n || res.Attempts != 149 || res.Pages != 149 || r.ex.hits != 149 {
-		t.Errorf("应 149 次请求、44,640 根: %+v、命中 %d", res, r.ex.hits)
+	if len(res.Bars) != n || res.Attempts != 149 || res.Pages != 149 || r.ex.Hits() != 149 {
+		t.Errorf("应 149 次请求、44,640 根: %+v、命中 %d", res, r.ex.Hits())
 	}
 	if el := time.Since(start); el > 20*time.Second {
 		t.Errorf("31 天的下载过慢: %v", el)
 	}
 	// 前 148 页各取走 300 根，第 149 次请求的游标落在第 240 分钟，最后一页取到 from。
-	if last := r.ex.afters()[148]; last != fmt.Sprint(m(240)) {
+	if last := r.ex.Afters()[148]; last != fmt.Sprint(m(240)) {
 		t.Errorf("第 149 次请求的 after 应是第 240 分钟: %s", last)
 	}
 	noBadRequests(t, r)

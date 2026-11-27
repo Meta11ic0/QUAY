@@ -6,9 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
+	"unicode"
 
 	"example.com/quay/internal/domain"
 )
@@ -73,28 +75,121 @@ func TestRequestURL(t *testing.T) {
 // --base-url 的用法矩阵：okx 只收 HTTPS；不得带用户信息、路径、查询、片段；主机不可空；
 // 端口不写或是 1 至 65535 的十进制数（不带前导零）。拒绝时的消息给出修正后的值，不回显用户信息。
 // 这些形态 url.Parse 大多会放过，所以要自己判。
+// correctedRe 抓住用法消息里给出的修正值。
+var correctedRe = regexp.MustCompile(`请改为 (https://[^；"]+)`)
+
+func TestNumericPortWithAtSignInPath(t *testing.T) {
+	_, fault := ParseBaseURL("https://localhost:443/v1/k@example")
+	if fault == nil || !strings.Contains(fault.Message, "不得带路径") ||
+		!strings.Contains(fault.Message, "请改为 https://localhost:443") {
+		t.Fatalf("数字端口之后是路径，应保留合法端口: %v", fault)
+	}
+}
+
 func TestParseBaseURLRejects(t *testing.T) {
 	cases := []struct{ raw, wantMsg string }{
 		{"openapi.okx.com", `须以 https:// 开头`},
 		{"http://openapi.okx.com", `--source okx 要求 https，请改为 https://openapi.okx.com`},
 		{"HTTP://openapi.okx.com", `--source okx 要求 https`},
 		{"ftp://openapi.okx.com", `须以 https:// 开头`},
-		{"https://openapi.okx.com/api", `不得带路径；路径由 quay 追加，请改为 https://openapi.okx.com`},
+		// 路径、查询、片段里可能是凭据（下面的 SECRETTOKEN）：拒绝时只给修正值，不回显原值。
+		{"https://openapi.okx.com/SECRETPATH", `不得带路径；路径由 quay 追加，请改为 https://openapi.okx.com`},
 		{"https://openapi.okx.com//", `不得带路径`},
-		{"https://openapi.okx.com/x?y=1", `不得带查询；请改为 https://openapi.okx.com`},
+		// 路径在查询之前，先报路径；两者都不回显。
+		{"https://openapi.okx.com/x?SECRETTOKEN=1", `不得带路径；路径由 quay 追加，请改为 https://openapi.okx.com`},
+		{"https://openapi.okx.com/?SECRETTOKEN=1", `不得带查询；请改为 https://openapi.okx.com`},
+		// @ 出现在查询、片段、路径里不是用户信息：不得把 @ 之后的内容当成修正值回显。
+		{"https://openapi.okx.com/?mail=u@s3cret", `不得带查询；请改为 https://openapi.okx.com`},
+		{"https://openapi.okx.com/#x@s3cret", `不得带片段；请改为 https://openapi.okx.com`},
+		{"https://openapi.okx.com/v1/k@s3cret", `不得带路径；路径由 quay 追加，请改为 https://openapi.okx.com`},
+		// 百分号编码的用户信息、控制字符、格式字符、超长主机：不回显，stderr 里没有原始字符。
+		{"https://user%3As3cret%40openapi.okx.com", `不得带用户名或密码，请改为 https://openapi.okx.com`},
+		{"https:openapi.okx.com:0443", `端口须在 1 至 65535 之间（不带前导零），或不写；请改为 https://openapi.okx.com`},
+		{"https://openapi.okx.com\x1b[2J", `主机名里只允许字母、数字、点、连字符、下划线与 IP 地址`},
+		{"https://ho\u202Est:443", `主机名里只允许字母、数字、点、连字符、下划线与 IP 地址`},
+		{"https://" + strings.Repeat("a", 70000), `主机名过长（至多 253 个字符）`},
+		{"https://openapi.okx.com:70000", `端口须在 1 至 65535 之间（不带前导零），或不写；请改为 https://openapi.okx.com`},
+		{"https://openapi.okx.com:443:443", `端口须在 1 至 65535 之间（不带前导零），或不写；请改为 https://openapi.okx.com`},
+		{"https://[::1]:70000", `端口须在 1 至 65535 之间（不带前导零），或不写；请改为 https://[::1]`},
+		{"https://u:s3cret@[::1]:8443", `不得带用户名或密码，请改为 https://[::1]:8443`},
+		{"http://openapi.okx.com:0443", `--source okx 要求 https，请改为 https://openapi.okx.com`},
 		{"https://openapi.okx.com?", `不得带查询`},
-		{"https://openapi.okx.com#frag", `不得带片段；请改为 https://openapi.okx.com`},
+		{"https://openapi.okx.com#SECRETFRAG", `不得带片段；请改为 https://openapi.okx.com`},
 		{"https://user:s3cret@openapi.okx.com", `不得带用户名或密码，请改为 https://openapi.okx.com`},
 		{"https://", `缺少主机名`},
 		{"https://:443", `缺少主机名`},
-		{"https:openapi.okx.com", `https://主机 的形式，请改为 https://openapi.okx.com`},
+		{"https:openapi.okx.com", `https://主机 的形式（漏了 //），请改为 https://openapi.okx.com`},
+		{"https:openapi.okx.com:8787", `须写成 https://主机 的形式（漏了 //），请改为 https://openapi.okx.com:8787`},
 		{"https://openapi.okx.com:0", `端口须在 1 至 65535 之间`},
 		{"https://openapi.okx.com:65536", `端口须在 1 至 65535 之间`},
 		{"https://openapi.okx.com:70000", `端口须在 1 至 65535 之间`},
 		{"https://openapi.okx.com:0443", `端口须在 1 至 65535 之间`},
 		{"https://openapi.okx.com:", `端口须在 1 至 65535 之间`},
-		{"https://openapi.okx.com:abc", `无效`},
-		{"https://openapi.okx.com:99999999999999999999", `无效`},
+		{"https://openapi.okx.com:abc", `无效：端口须在 1 至 65535 之间（不带前导零），或不写；请改为 https://openapi.okx.com`},
+		{"https://openapi.okx.com:99999999999999999999", `无效：端口须在 1 至 65535 之间`},
+		{"https://[::1]:abc", `无效`},
+		{"https://host:port:extra", `无效`},
+		// 协议的位置上不是合法的协议（用户信息、口令、格式字符）：不回显。
+		{"user:s3cret@https://openapi.okx.com", `须以 https:// 开头`},
+		{"my-s3cret-token@HTTPS://openapi.okx.com", `须以 https:// 开头`},
+		{"user:pass://openapi.okx.com", `须以 https:// 开头`},
+		{"https\u202e://openapi.okx.com", `须以 https:// 开头`},
+		// 用户信息里有未编码的斜杠，或漏写了 @：@ 或冒号之前的部分不得回显。
+		{"https://user:pa//ss@openapi.okx.com", `不得带用户名或密码，请改为 https://openapi.okx.com`},
+		// 只拒、不给主机段：主机取回环地址，才看得出修正值是默认端点而不是 @ 之后的主机。
+		{"https://user:pa//ss@127.0.0.1", `不得带用户名或密码，请改为 https://openapi.okx.com`},
+		{"https://user:s3cret//openapi.okx.com", `端口须在 1 至 65535 之间`},
+		{"https://user%40corp.com:s3cret@openapi.okx.com", `不得带用户名或密码，请改为 https://openapi.okx.com`},
+		// 主机段带着不合法的端口、路径里有 @：不是用户信息（名字是域名、端口不是口令的样子就不算），
+		// 按端口问题报，只回显主机，@ 之后的文本不进修正值。
+		{"https://openapi.okx.com:abc/v1/k@s3cret", `端口须在 1 至 65535 之间（不带前导零），或不写；请改为 https://openapi.okx.com`},
+		{"https://openapi.okx.com:0443/v1/k@s3cret", `端口须在 1 至 65535 之间（不带前导零），或不写；请改为 https://openapi.okx.com`},
+		// 非 https 的协议与没写协议的写法：端口不合法时只回显主机。
+		{"http://user:s3cret//openapi.okx.com", `--source okx 要求 https，请改为 https://user`},
+		{"http://openapi.okx.com:s3cret", `--source okx 要求 https，请改为 https://openapi.okx.com`},
+		{"openapi.okx.com:s3cret", `须以 https:// 开头，请改为 https://openapi.okx.com`},
+		// 漏了 // 的写法带用户信息：修正值取 @ 之后的主机段（含端口），逐字钉住。
+		{"https:user:s3cret@openapi.okx.com", `不得带用户名或密码，请改为 https://openapi.okx.com`},
+		{"https:user:s3cret@127.0.0.1:8787", `不得带用户名或密码，请改为 https://127.0.0.1:8787`},
+		// 协议写了两次：不回显，修正值取第二个协议之后的主机段。
+		{"https://https://openapi.okx.com", `协议只能写一次，请改为 https://openapi.okx.com`},
+		{"http://https://user:s3cret@openapi.okx.com", `不得带用户名或密码，请改为 https://openapi.okx.com`},
+		// 方括号不成对、含 ] 不含 [：不是合法主机名，不回显（空回显的修正由这几条钉住）。
+		{"https://]", `主机名里只允许字母、数字、点、连字符、下划线与 IP 地址`},
+		{"https://a]b", `主机名里只允许字母、数字、点、连字符、下划线与 IP 地址`},
+		{"https://host]:443", `主机名里只允许字母、数字、点、连字符、下划线与 IP 地址`},
+		{"https://[::1", `主机名里只允许字母、数字、点、连字符、下划线与 IP 地址`},
+		{"https://[abc:443", `主机名里只允许字母、数字、点、连字符、下划线与 IP 地址`},
+		{"https:[abc:443", `主机名里只允许字母、数字、点、连字符、下划线与 IP 地址`},
+		{"[abc:443", `主机名里只允许字母、数字、点、连字符、下划线与 IP 地址`},
+		{"[user:s3cret", `主机名里只允许字母、数字、点、连字符、下划线与 IP 地址`},
+		// 取不到主机时修正值给默认端点，逐字钉住（不是「https://」）。
+		{"https://user:s3cret@", `不得带用户名或密码，请改为 https://openapi.okx.com`},
+		{"https://user:s3cret@:443", `不得带用户名或密码，请改为 https://openapi.okx.com`},
+		// 带非法 UTF-8 字节的值：不 panic，按用法错误拒。协议段里有两个以上的非法字节时，小写副本比原串长出的部分
+		// 超过其后的「://」，拿它的下标切原串会越界（cutURL 的回归用例）。
+		{"https\xff://", `须以 https:// 开头`},
+		{"https\xff\xff://", `须以 https:// 开头`},
+		// 反斜杠处截断主机段：其后的 @ 不当成用户信息的分隔，@ 之后的文本不进修正值。
+		{"https://host\\@evil.example", `主机名里只允许字母、数字、点、连字符、下划线与 IP 地址`},
+		// 主机名不含点、端口是越界的数字、路径里有 @：端口是纯数字就不像口令，按端口问题报。
+		{"https://host:70000/v1/k@s3cret", `端口须在 1 至 65535 之间（不带前导零），或不写；请改为 https://host`},
+		// 带加号的端口：修正值去掉端口、保留主机（主机取回环地址，才看得出不是默认端点）。
+		{"https://u:s3cret@127.0.0.1:+443", `不得带用户名或密码，请改为 https://127.0.0.1`},
+		// 修正值的出口自检不通过（方括号不成对）时给默认端点。
+		{"https://u:s3cret@a[b:443", `不得带用户名或密码，请改为 https://openapi.okx.com`},
+		{"https://\xc3%40", `不得带用户名或密码，请改为 https://openapi.okx.com`},
+		{"https\xc3://openapi.okx.com", `须以 https:// 开头`},
+		{"http://openapi.okx.com:+443", `主机名里只允许字母、数字、点、连字符、下划线与 IP 地址`},
+		{"https://u:s3cret@openapi.okx.com:+443", `不得带用户名或密码，请改为 https://openapi.okx.com`},
+		// 主机名 254 个字符：超过 ParseBaseURL 自己的 253 上限，修正值给默认端点。
+		{"https://u:s3cret@" + strings.Repeat("a", 254), `不得带用户名或密码，请改为 https://openapi.okx.com`},
+		{"https://" + strings.Repeat("a", 254) + ":abc", `请改为 https://openapi.okx.com`},
+		// 端口带加号、修正值自检。
+		{"https://openapi.okx.com:+443", `主机名里只允许字母、数字、点、连字符、下划线与 IP 地址`},
+		{"https://u:s3cret@openapi.okx.com:+443", `不得带用户名或密码，请改为 https://openapi.okx.com`},
+		{"https://a[b:abc", `主机名里只允许字母、数字、点、连字符、下划线与 IP 地址`},
+		{"https://u:s3cret@" + strings.Repeat("a", 400), `不得带用户名或密码，请改为 https://openapi.okx.com`},
 		{" https://openapi.okx.com", `无效`},
 	}
 	for _, c := range cases {
@@ -109,7 +204,23 @@ func TestParseBaseURLRejects(t *testing.T) {
 			if !strings.Contains(fault.Message, c.wantMsg) {
 				t.Errorf("消息应含 %q: %q", c.wantMsg, fault.Message)
 			}
-			if strings.Contains(fault.Message, "s3cret") || strings.Contains(fault.Message, "user:") {
+			// 任何用法消息：单行，没有控制字符与格式字符，不超过 1024 字节。
+			for _, r := range fault.Message {
+				if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
+					t.Errorf("消息里不应有控制字符或格式字符: %q", fault.Message)
+					break
+				}
+			}
+			if len(fault.Message) > domain.MaxMessageBytes {
+				t.Errorf("消息不应超过 %d 字节: %d", domain.MaxMessageBytes, len(fault.Message))
+			}
+			// 凡给出「请改为 X」，X 必须是一个合法的基址（能被本函数接受）。
+			for _, m := range correctedRe.FindAllStringSubmatch(fault.Message, -1) {
+				if u, f := ParseBaseURL(m[1]); u == nil || f != nil || u.String() != m[1] {
+					t.Errorf("修正值 %q 应被 ParseBaseURL 接受且规范化后不变: %v", m[1], f)
+				}
+			}
+			if strings.Contains(fault.Message, "s3cret") || strings.Contains(fault.Message, "user:") || strings.Contains(fault.Message, "SECRET") {
 				t.Errorf("消息不得回显用户信息: %q", fault.Message)
 			}
 		})
@@ -178,8 +289,8 @@ func TestParsePageEnvelope(t *testing.T) {
 		code   int
 		detail string
 	}{
-		{"空正文", ``, domain.ReasonUpstreamBadResponse, 3, "正文不是合法的响应信封（不是 JSON（内容为空））"},
-		{"纯空白", " \n\t", domain.ReasonUpstreamBadResponse, 3, "不是 JSON（内容为空）"},
+		{"空正文", ``, domain.ReasonUpstreamBadResponse, 3, "正文不是合法的响应信封（正文为空或只有空白，不是 JSON）"},
+		{"纯空白", " \n\t", domain.ReasonUpstreamBadResponse, 3, "正文为空或只有空白"},
 		{"HTML", `<html>`, domain.ReasonUpstreamBadResponse, 3, "正文不是合法的响应信封（不是 JSON）"},
 		{"带 BOM", "\ufeff{\"code\":\"0\",\"data\":[]}", domain.ReasonUpstreamBadResponse, 3, "（带 BOM）"},
 		{"值的中途结束", `{"code":"0","data":[["1"`, domain.ReasonUpstreamBodyTruncated, 3, "正文已收齐（24 字节），但 JSON 在值的中途结束"},
@@ -312,7 +423,7 @@ func (a *attempt) ok(n int) *attempt {
 	return a
 }
 
-// 没有拿到响应头：超时（重试）、证书校验失败（不重试）、其余网络错误（重试）。
+// 没有拿到响应头：超时（重试）、其余网络错误（重试）。证书校验失败见 TestJudgeCertErrorByVerified。
 func TestJudgeNoHeaders(t *testing.T) {
 	lim := DefaultLimits()
 	plain := &attempt{seq: 1}
@@ -324,11 +435,6 @@ func TestJudgeNoHeaders(t *testing.T) {
 	plain.transportErr = &netOpErr{timeoutErr{}}
 	if d := judge(plain, lim); !d.retry || d.draft.reason != domain.ReasonUpstreamTimeout {
 		t.Errorf("网络超时应判超时并重试: %+v", d)
-	}
-	plain.transportErr = &tls.CertificateVerificationError{Err: errors.New("x509: certificate signed by unknown authority")}
-	if d := judge(plain, lim); d.retry || d.accept || d.draft.reason != domain.ReasonUpstreamNetwork || d.draft.category != catNetwork ||
-		!strings.Contains(d.draft.detail, "证书校验失败") {
-		t.Errorf("证书校验失败应不重试: %+v", d.draft)
 	}
 	plain.transportErr = errors.New("EOF")
 	if d := judge(plain, lim); !d.retry || d.draft.reason != domain.ReasonUpstreamNetwork {
@@ -343,6 +449,45 @@ func TestJudgeNoHeaders(t *testing.T) {
 	bodyTimeout.readTimeout = true
 	if d := judge(bodyTimeout, lim); !d.retry || d.draft.reason != domain.ReasonUpstreamTimeout {
 		t.Errorf("读正文超时应判超时并重试: %+v", d)
+	}
+}
+
+// 证书校验失败要不要重试，只看这次尝试之前本次运行里该主机有没有成功握手过（verified）：
+// 没有过就不重试，有过就按普通网络错误重试，说明里带着这一句；耗尽后同为 upstream_network。
+// 其余两类不看它。三种错误的类别、原因码与位置各自不变。
+func TestJudgeCertErrorByVerified(t *testing.T) {
+	lim := DefaultLimits()
+	certErr := &tls.CertificateVerificationError{Err: errors.New("x509: certificate signed by unknown authority")}
+	cases := []struct {
+		name     string
+		err      error
+		verified bool
+		retry    bool
+		reason   string
+		category string
+		detail   string // 说明的开头
+	}{
+		{"证书校验失败、还没握手成功过", certErr, false, false, domain.ReasonUpstreamNetwork, catNetwork, "的 TLS 证书校验失败"},
+		{"证书校验失败、此前握手成功过", certErr, true, true, domain.ReasonUpstreamNetwork, catNetwork, "的 TLS 证书校验失败（本次运行里此前已成功握手过）"},
+		{"其余网络错误、还没握手成功过", errors.New("EOF"), false, true, domain.ReasonUpstreamNetwork, catNetwork, "在拿到响应头之前失败"},
+		{"其余网络错误、此前握手成功过", errors.New("EOF"), true, true, domain.ReasonUpstreamNetwork, catNetwork, "在拿到响应头之前失败"},
+		{"超时、还没握手成功过", &netOpErr{timeoutErr{}}, false, true, domain.ReasonUpstreamTimeout, catTimeout, "在 10 秒内未收到完整响应"},
+		{"超时、此前握手成功过", &netOpErr{timeoutErr{}}, true, true, domain.ReasonUpstreamTimeout, catTimeout, "在 10 秒内未收到完整响应"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			a := &attempt{seq: 2, page: 1, cursor: ts0, transportErr: c.err, verified: c.verified}
+			d := judge(a, lim)
+			if d.accept || d.retry != c.retry || d.draft == nil {
+				t.Fatalf("判定不符: %+v", d)
+			}
+			if dr := d.draft; dr.kind != domain.FaultUpstream || dr.reason != c.reason || dr.category != c.category || dr.location != "request 2" {
+				t.Fatalf("草稿不符: %+v", dr)
+			}
+			if d := d.draft; !strings.HasPrefix(d.detail, c.detail) || strings.Contains(d.detail, "握手") != strings.Contains(c.detail, "握手") {
+				t.Errorf("说明应以此开头、且只在证书错误重试时提到握手: %q", d.detail)
+			}
+		})
 	}
 }
 
@@ -393,11 +538,18 @@ func TestJudgeStatusMatrix(t *testing.T) {
 		{"403", withHeader(403).raw(`{}`), false, domain.ReasonUpstreamHTTP, 0, ""},
 		{"404", withHeader(404).raw(`{}`), false, domain.ReasonUpstreamHTTP, 0, "返回 HTTP 404"},
 		{"301", redirect(301), false, domain.ReasonUpstreamHTTP, 0, "返回重定向，quay 不跟随重定向 Location: https://elsewhere.test/x"},
+		// Location 里的用户信息不回显。
+		{"302 的 Location 带用户信息", func() *attempt {
+			a := withHeader(302)
+			a.header.Set("Location", "https://u:s3cret@elsewhere.test/x")
+			a.raw(`{}`)
+			return a
+		}(), false, domain.ReasonUpstreamHTTP, 0, "Location: https://elsewhere.test/x"},
 		{"302", redirect(302), false, domain.ReasonUpstreamHTTP, 0, ""},
 		{"307", redirect(307), false, domain.ReasonUpstreamHTTP, 0, ""},
 		{"308", redirect(308), false, domain.ReasonUpstreamHTTP, 0, ""},
 		{"204", withHeader(204).raw(``), false, domain.ReasonUpstreamHTTP, 0, ""},
-		{"200 空正文", withHeader(200).raw(``), false, domain.ReasonUpstreamBadResponse, 0, "内容为空"},
+		{"200 空正文", withHeader(200).raw(``), false, domain.ReasonUpstreamBadResponse, 0, "正文为空"},
 		{"200 Content-Encoding gzip", withHeader(200).ce("gzip").ok(1), false, domain.ReasonUpstreamBadResponse, 0, "gzip"},
 		{"200 Content-Encoding Identity", withHeader(200).ce("Identity").ok(1), false, "", 0, ""},
 		{"200 Content-Encoding identity, gzip", withHeader(200).ce("identity, gzip").ok(1), false, domain.ReasonUpstreamBadResponse, 0, ""},

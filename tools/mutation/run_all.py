@@ -1,25 +1,26 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""quay S3 变异运行器（重建版）。
+"""quay 变异运行器。
 
 每个变异在一份独立的源码副本上施加，依次执行：
   1. 校验原串在该文件里恰好出现一次（同一变异的多处编辑按顺序逐个校验并替换）；
   2. 对改动的 .go 文件先 gofmt -l 检查、再 gofmt -w 规整（模板等非 Go 文件不处理）；
   3. GOTOOLCHAIN=local go build ./... 与 go vet ./...，任一失败记为 invalid；
-  4. GOTOOLCHAIN=local go test -count=1 ./...，任一用例失败记为 killed，并从输出里取出
+  4. GOTOOLCHAIN=local go test -count=1 ./...，能定位到失败用例时记为 killed，并从输出里取出
      ``--- FAIL: TestXxx`` 与 ``FAIL\\texample.com/quay/...`` 记下杀死了它的包与用例；
      全部通过记为 survived。
 副本用完即删；GOPROXY=off，不访问外网；并行度固定为 4。
 
 用法：
-  QUAY_MUT_SRC=<c494efd 的源码目录> python3 run_all.py              # 全量，写 all-results.tsv
+  QUAY_MUT_SRC=<源码快照目录> python3 run_all.py                   # 全量，写 all-results-s4.tsv
+  QUAY_MUT_SRC=... python3 run_all.py --check-edits                 # 只校验原串，不构建、不运行
   QUAY_MUT_SRC=... python3 run_all.py --check                       # 只校验定义（原串唯一、gofmt、build、vet）
   QUAY_MUT_SRC=... python3 run_all.py --only C1,TS-T2               # 只跑指定的编号（默认写 partial-results.tsv）
   QUAY_MUT_SRC=... python3 run_all.py --group 图表                  # 只跑一个主题组（同上）
   python3 run_all.py --list                                         # 列出定义（不需要源码）
 
 状态：killed（go test 有用例失败）、survived（全部通过）、invalid（go build 或 go vet 不过）、
-error（原串在该文件里不是恰好出现一次，或 gofmt 报错——定义有误，要改定义）、timeout（超过 900 秒）。
+error（定义有误，或测试命令失败但无法定位用例）、timeout（测试超时）。
 全量运行前先在未变异的副本上跑一遍 build、vet、test，不全是 survived 就中止（--no-baseline 可跳过）。
 """
 from __future__ import annotations
@@ -63,7 +64,8 @@ def go_env() -> dict:
     env["GOPROXY"] = "off"
     env["GOSUMDB"] = "off"
     env["GOWORK"] = "off"
-    env.pop("GOFLAGS", None)
+    # 快照不含 Git 元数据，即使暂存目录的上层碰巧存在 .git。
+    env["GOFLAGS"] = "-buildvcs=false"
     return env
 
 
@@ -158,24 +160,29 @@ def parse_failures(lines: list[str]) -> list[str]:
     return result
 
 
-def apply_mutation(src: Path, mut: dict) -> tuple[list[str], bool]:
-    """把变异施加到副本上。返回 (改动的文件, gofmt 是否改动过内容)。"""
-    changed: list[str] = []
-    gofmt_fixed = False
+def edited_sources(src: Path, mut: dict) -> dict[str, str]:
+    """按编辑顺序校验原串并得到各文件替换后的内容，不写入磁盘。"""
+    edited: dict[str, str] = {}
     for rel, old, new in mut["edits"]:
-        path = src / rel
         try:
-            text = path.read_text(encoding="utf-8")
-        except OSError as e:
+            text = edited[rel] if rel in edited else (src / rel).read_text(encoding="utf-8")
+        except (OSError, UnicodeError) as e:
             raise DefError(f"{rel}: 读不到文件（{e}）") from e
         n = text.count(old)
         if n != 1:
             raise DefError(f"{rel}: 原串出现 {n} 次（应恰好 1 次）: {old[:60]!r}")
-        path.write_text(text.replace(old, new, 1), encoding="utf-8")
-        if rel not in changed:
-            changed.append(rel)
+        edited[rel] = text.replace(old, new, 1)
+    return edited
+
+
+def apply_mutation(src: Path, mut: dict) -> tuple[list[str], bool]:
+    """把变异施加到副本上。返回 (改动的文件, gofmt 是否改动过内容)。"""
+    edited = edited_sources(src, mut)
+    for rel, content in edited.items():
+        (src / rel).write_text(content, encoding="utf-8")
+    gofmt_fixed = False
     # Go 文件以 gofmt 的结果为准：先看它会不会改动，再落盘。
-    for rel in changed:
+    for rel in edited:
         if not rel.endswith(".go"):
             continue
         r = run_cmd(["gofmt", "-l", rel], str(src), 60)
@@ -186,7 +193,19 @@ def apply_mutation(src: Path, mut: dict) -> tuple[list[str], bool]:
             r = run_cmd(["gofmt", "-w", rel], str(src), 60)
             if r["code"] != 0:
                 raise DefError(f"{rel}: gofmt -w 报错: {r['out'].strip()[:200]}")
-    return changed, gofmt_fixed
+    return list(edited), gofmt_fixed
+
+
+def check_edits(src: Path, mutations: list[dict]) -> int:
+    failures = 0
+    for mutation in mutations:
+        try:
+            edited_sources(src, mutation)
+        except DefError as e:
+            failures += 1
+            print(f"{mutation['id']}: {e}", file=sys.stderr)
+    print(f"[原串校验] 共 {len(mutations)} 个，失败 {failures} 个")
+    return int(failures != 0)
 
 
 class Runner:
@@ -240,11 +259,15 @@ class Runner:
             if do_test:
                 r = run_cmd(["go", "test", "-count=1", "./..."], str(d), TEST_TIMEOUT)
                 res["raw"] = r["out"]
-                if r["code"] == 124:
+                if r["code"] == 124 or (r["code"] != 0 and "panic: test timed out after " in r["out"]):
                     res["status"] = "timeout"
                 elif r["code"] != 0:
-                    res["status"] = "killed"
                     res["killed_by"] = parse_failures(r["fail_lines"])
+                    if res["killed_by"]:
+                        res["status"] = "killed"
+                    else:
+                        res["status"] = "error"
+                        res["detail"] = f"go test 退出 {r['code']}，未定位到失败用例"
                 else:
                     res["status"] = "survived"
             else:
@@ -282,15 +305,17 @@ def check_unique_ids(muts) -> None:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="quay S3 变异运行器（重建版）")
+    ap = argparse.ArgumentParser(description="quay 变异运行器")
     ap.add_argument("--src", help="源码目录；默认取环境变量 QUAY_MUT_SRC")
     ap.add_argument("--work", help="存放源码副本的工作目录；默认 <脚本目录>/work")
-    ap.add_argument("--out", help="结果 TSV；全量默认 <脚本目录>/all-results.tsv，"
+    ap.add_argument("--out", help="结果 TSV；全量默认 <脚本目录>/all-results-s4.tsv，"
                                   "--only/--group 的局部重跑默认 <脚本目录>/partial-results.tsv")
     ap.add_argument("--logs", help="逐个变异的原始输出目录（只留头尾）；默认 <脚本目录>/logs，--check 时不写")
     ap.add_argument("--jobs", type=int, default=MAX_JOBS, help=f"并行度，默认与上限都是 {MAX_JOBS}")
-    ap.add_argument("--check", action="store_true", help="只校验定义：原串唯一、gofmt、go build、go vet，不跑测试")
-    ap.add_argument("--list", action="store_true", help="列出全部定义后退出（不需要源码）")
+    modes = ap.add_mutually_exclusive_group()
+    modes.add_argument("--check", action="store_true", help="只校验定义：原串唯一、gofmt、go build、go vet，不跑测试")
+    modes.add_argument("--check-edits", action="store_true", help="只校验原串，各文件的编辑依次校验，不写文件")
+    modes.add_argument("--list", action="store_true", help="列出全部定义后退出（不需要源码）")
     ap.add_argument("--only", help="只处理这些编号（逗号分隔）")
     ap.add_argument("--group", help="只处理这个主题组")
     ap.add_argument("--no-baseline", action="store_true", help="跑测试前不做「未变异的副本全绿」检查")
@@ -313,9 +338,15 @@ def main() -> int:
     jobs = max(1, min(args.jobs, MAX_JOBS))
     src = Path(args.src or os.environ.get("QUAY_MUT_SRC", "")).resolve()
     if not args.src and not os.environ.get("QUAY_MUT_SRC"):
-        sys.exit("缺少源码目录：请设置环境变量 QUAY_MUT_SRC（指向 c494efd 的导出副本），或用 --src 指定")
+        sys.exit("缺少源码目录：请用 --src 或 QUAY_MUT_SRC 指定")
     if not (src / "go.mod").is_file():
         sys.exit(f"源码目录不对（找不到 go.mod）: {src}")
+    muts = select(MUTATIONS, args)
+    if not muts:
+        sys.exit("没有选中任何变异")
+    if args.check_edits:
+        return check_edits(src, muts)
+
     # 源码目录不能包含运行器目录（否则副本会把 work/、logs/ 一起复制进去）；它是运行器目录的子目录没关系。
     if src == HERE or src in HERE.parents:
         sys.exit(f"源码目录不能包含运行器目录 {HERE}: {src}")
@@ -323,13 +354,12 @@ def main() -> int:
     work = Path(args.work).resolve() if args.work else HERE / "work"
     if HERE not in work.parents:
         sys.exit(f"工作目录必须位于 {HERE} 之下（删除副本时只对这个前缀动手）: {work}")
+    if work == src or src in work.parents:
+        sys.exit(f"工作目录不能位于源码目录内: {work}")
     logs = Path(args.logs).resolve() if args.logs else (None if args.check else HERE / "logs")
     if logs is not None and HERE not in logs.parents:
         sys.exit(f"日志目录必须位于 {HERE} 之下: {logs}")
 
-    muts = select(MUTATIONS, args)
-    if not muts:
-        sys.exit("没有选中任何变异")
     runner = Runner(src, work, logs)
     leftover = sorted(p.name for p in work.iterdir()) if work.is_dir() else []
     if leftover:
@@ -342,7 +372,7 @@ def main() -> int:
         base = runner.one(None, True)
         if base["status"] != "survived":
             sys.exit("[基线] 未变异的副本没有全绿，状态 %s：\n%s\n不往下跑。" % (
-                base["status"], base.get("raw", base.get("detail", ""))[-4000:]))
+                base["status"], (base["raw"] or base["detail"])[-4000:]))
         print(f"[基线] 全绿，{base['seconds']} 秒", flush=True)
 
     t0 = time.monotonic()
@@ -370,9 +400,6 @@ def main() -> int:
     for r in results:
         if r["status"] not in ("killed", "ok"):
             print(f"  {r['status']}: {r['id']}  {r.get('detail', '')[:300]}")
-    unnamed = [r["id"] for r in results if r["status"] == "killed" and not r["killed_by"]]
-    if unnamed:
-        print("  [注意] go test 失败但没解析到失败用例（多半是测试包编译失败，详见日志）: " + ", ".join(unnamed))
     fixed = [r["id"] for r in results if r["gofmt_fixed"]]
     print(f"[gofmt] 替换串本身不是 gofmt 结果、施加后由 gofmt 规整的: {len(fixed)} 个" +
           (": " + ", ".join(fixed) if fixed else ""), flush=True)
@@ -393,10 +420,10 @@ def main() -> int:
             body.append(r.get("raw", ""))
             (logs / (r["id"].replace("/", "_") + ".log")).write_text("\n".join(body), encoding="utf-8")
 
-    # 全量运行写 all-results.tsv；--only / --group 的局部重跑默认写 partial-results.tsv，
+    # 全量运行写 all-results-s4.tsv；--only / --group 的局部重跑默认写 partial-results.tsv，
     # 免得一次只含部分变异的重跑把完整结果覆盖掉（RECORD 第 1151 行记过这样一次事故）。
     partial = bool(args.only or args.group)
-    out = Path(args.out) if args.out else HERE / ("partial-results.tsv" if partial else "all-results.tsv")
+    out = Path(args.out) if args.out else HERE / ("partial-results.tsv" if partial else "all-results-s4.tsv")
     with out.open("w", encoding="utf-8", newline="\n") as f:
         f.write(tsv_row(["编号", "提出方", "主题", "文件", "状态", "杀死它的用例", "耗时秒"]))
         by_id = {m["id"]: m for m in muts}

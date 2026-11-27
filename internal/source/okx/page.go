@@ -48,25 +48,25 @@ func parsePage(body []byte, attempt, pageLimit int) (*Page, *faultDraft) {
 	if err := domain.WalkStrict(body, nil); err != nil {
 		je, ok := err.(*domain.JSONError)
 		if !ok {
-			return nil, draftUpstream(domain.ReasonUpstreamBadResponse, "正文不是合法的响应信封（内部错误: %v）", err)
+			return nil, draftUpstream(domain.ReasonUpstreamBadResponse, "的正文不是合法的响应信封（内部错误: %v）", err)
 		}
 		if je.Kind == domain.JSONTruncated {
 			return nil, draftUpstream(domain.ReasonUpstreamBodyTruncated,
-				"正文已收齐（%d 字节），但 JSON 在值的中途结束", len(body))
+				"的正文已收齐（%d 字节），但 JSON 在值的中途结束", len(body))
 		}
-		return nil, draftUpstream(domain.ReasonUpstreamBadResponse, "正文不是合法的响应信封（%s）", envelopeReason(je, body))
+		return nil, draftUpstream(domain.ReasonUpstreamBadResponse, "的正文不是合法的响应信封（%s）", envelopeReason(je, body))
 	}
 	fields, err := domain.Fields(body)
 	if err != nil {
-		return nil, draftUpstream(domain.ReasonUpstreamBadResponse, "正文不是合法的响应信封（顶层不是对象）")
+		return nil, draftUpstream(domain.ReasonUpstreamBadResponse, "的正文不是合法的响应信封（顶层不是对象）")
 	}
 	codeRaw, ok := fields["code"]
 	if !ok {
-		return nil, draftUpstream(domain.ReasonUpstreamBadResponse, "正文不是合法的响应信封（缺少 code）")
+		return nil, draftUpstream(domain.ReasonUpstreamBadResponse, "的正文不是合法的响应信封（缺少 code）")
 	}
 	code, err := domain.DecodeString(codeRaw)
 	if err != nil {
-		return nil, draftUpstream(domain.ReasonUpstreamBadResponse, "正文不是合法的响应信封（code 不是字符串）")
+		return nil, draftUpstream(domain.ReasonUpstreamBadResponse, "的正文不是合法的响应信封（code 不是字符串）")
 	}
 	// code 先于 data 判断：错误响应里 data 的任意形态不该把业务错误掩盖成解析错误。
 	if code != "0" {
@@ -84,18 +84,18 @@ func parsePage(body []byte, attempt, pageLimit int) (*Page, *faultDraft) {
 				detail: "返回限流业务码", fragment: fragment}
 		}
 		return nil, &faultDraft{kind: domain.FaultUpstream, reason: domain.ReasonUpstreamBusiness, category: catBusiness,
-			detail: "返回业务错误", fragment: fragment}
+			detail: `返回的业务码不是 "0"`, fragment: fragment}
 	}
 	dataRaw, ok := fields["data"]
 	if !ok {
-		return nil, draftUpstream(domain.ReasonUpstreamBadResponse, "正文不是合法的响应信封（缺少 data）")
+		return nil, draftUpstream(domain.ReasonUpstreamBadResponse, "的正文不是合法的响应信封（缺少 data）")
 	}
 	if len(dataRaw) == 0 || dataRaw[0] != '[' {
-		return nil, draftUpstream(domain.ReasonUpstreamBadResponse, "正文不是合法的响应信封（data 不是数组）")
+		return nil, draftUpstream(domain.ReasonUpstreamBadResponse, "的正文不是合法的响应信封（data 不是数组）")
 	}
 	var rows []json.RawMessage
 	if err := json.Unmarshal(dataRaw, &rows); err != nil {
-		return nil, draftUpstream(domain.ReasonUpstreamBadResponse, "正文不是合法的响应信封（data 不是数组）")
+		return nil, draftUpstream(domain.ReasonUpstreamBadResponse, "的正文不是合法的响应信封（data 不是数组）")
 	}
 	if len(rows) > pageLimit {
 		return nil, &faultDraft{kind: domain.FaultUpstream, reason: domain.ReasonUpstreamRowsOverLimit, category: catRowsOverLimit,
@@ -110,7 +110,7 @@ func parsePage(body []byte, attempt, pageLimit int) (*Page, *faultDraft) {
 			return nil, bad
 		}
 		page.Rows = append(page.Rows, row)
-		if page.MinTS == 0 || row.OpenMS < page.MinTS {
+		if k == 0 || row.OpenMS < page.MinTS {
 			page.MinTS = row.OpenMS
 		}
 	}
@@ -190,7 +190,7 @@ func parseRow(raw json.RawMessage, attempt int) (dataset.Row, *faultDraft) {
 func envelopeReason(je *domain.JSONError, body []byte) string {
 	switch je.Kind {
 	case domain.JSONEmpty:
-		return "不是 JSON（内容为空）"
+		return "正文为空或只有空白，不是 JSON"
 	case domain.JSONInvalid:
 		if len(body) >= 3 && body[0] == 0xef && body[1] == 0xbb && body[2] == 0xbf {
 			return "带 BOM"
@@ -227,6 +227,11 @@ func echoShort(s string) string {
 	return strconv.Quote(domain.CleanText(s, domain.MaxShortEchoBytes))
 }
 
+// draftUpstream 造一个信封层的草稿。类别随原因码：JSON 在值的中途结束与传输层截断同一个原因码，也同一个类别。
 func draftUpstream(reason, detail string, a ...any) *faultDraft {
-	return &faultDraft{kind: domain.FaultUpstream, reason: reason, category: catBadResponse, detail: fmt.Sprintf(detail, a...)}
+	category := catBadResponse
+	if reason == domain.ReasonUpstreamBodyTruncated {
+		category = catTruncated
+	}
+	return &faultDraft{kind: domain.FaultUpstream, reason: reason, category: category, detail: fmt.Sprintf(detail, a...)}
 }

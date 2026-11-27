@@ -15,6 +15,13 @@ import (
 
 func utcSecond(ms int64) string { return time.UnixMilli(ms).UTC().Format("2006-01-02T15:04:05Z") }
 
+func displayUnits(meta dataset.Metadata) (base, quote string) {
+	if meta.Source == dataset.SourceVoyageREST {
+		return "股", "模拟币"
+	}
+	return meta.BaseUnit, meta.QuoteUnit
+}
+
 // axisLabel 是横轴刻度的短标签：窗口不超过一天时只写时分，否则带月日。
 func axisLabel(ms int64, withDate bool) string {
 	t := time.UnixMilli(ms).UTC()

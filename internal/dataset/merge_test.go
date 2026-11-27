@@ -265,6 +265,48 @@ func TestBuildRoundTrip(t *testing.T) {
 	}
 }
 
+func TestBuildVoyageSparse(t *testing.T) {
+	rows := goldenRows(t)
+	bars, stats, conflict := Merge([]Row{rows[3], rows[1], rows[3]}, slot(0), slot(5))
+	if conflict != nil {
+		t.Fatalf("相同重复行不应冲突: %+v", conflict)
+	}
+	in := BuildInput{
+		Source: SourceVoyageREST, Market: "one-piece-dev", Instrument: "D14001F4649BOP",
+		BaseUnit: "SHARE", QuoteUnit: "SIM", GapPolicy: GapPolicySparse,
+		FromMS: slot(0), ToMS: slot(5), Bars: bars, DuplicatesIgnored: stats.DuplicatesIgnored,
+	}
+	files, err := Build(in)
+	if err != nil {
+		t.Fatalf("首、中、尾缺口共存的稀疏数据集应通过: %v", err)
+	}
+	if files.Meta.GapPolicy != GapPolicySparse || files.Meta.RowCount != 2 ||
+		files.Meta.MissingCount != 3 || files.Meta.DuplicatesIgnored != 1 {
+		t.Fatalf("稀疏元数据计数不符: %+v", files.Meta)
+	}
+	dir := t.TempDir()
+	for name, data := range map[string][]byte{"bars.csv": files.BarsCSV, "dataset.json": files.DatasetJSON} {
+		if err := os.WriteFile(filepath.Join(dir, name), data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ds, err := Load(dir)
+	if err != nil {
+		t.Fatalf("生成的数据集应可重新加载: %v", err)
+	}
+	if ds.Meta != files.Meta || len(ds.Bars) != 2 || ds.Bars[0].OpenTimeMS != slot(1) || ds.Bars[1].OpenTimeMS != slot(3) {
+		t.Fatalf("重载的数据集不符: %+v", ds)
+	}
+
+	in.Bars = nil
+	files, err = Build(in)
+	var gap *GapError
+	if !errors.As(err, &gap) || gap.missing() != 5 || gap.Fault().Reason != domain.ReasonDataGap ||
+		len(files.BarsCSV) != 0 || len(files.DatasetJSON) != 0 {
+		t.Fatalf("没有确认 K 线须拒绝发布: %+v, %v", files, err)
+	}
+}
+
 // 首、中、尾与多段缺口：返回 *GapError，位置是首个缺口槽位，退出 2，原因码 data_gap；
 // 消息按形态给出能直接用于调整 --from 或 --to 的事实。重复与未确认不改变缺口数。
 func TestBuildGap(t *testing.T) {

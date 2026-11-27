@@ -149,7 +149,7 @@ type Column struct {
 func buildCharts(in Input) (charts []Chart, notes []string) {
 	bars, res := in.Bars, in.Result
 	n := len(bars)
-	unit, base := in.Meta.QuoteUnit, in.Meta.BaseUnit
+	base, unit := displayUnits(in.Meta)
 	segOf := make([]int, n)
 	for si, sg := range segmentsOf(bars) {
 		for i := sg.start; i < sg.end; i++ {
@@ -409,7 +409,7 @@ func buildCharts(in Input) (charts []Chart, notes []string) {
 	for _, m := range mergedSignals {
 		merged += m.Count
 	}
-	notes = chartNotes(in, n, kept, sampled, outside, dups, thin, len(anchors) > manyAnchors, merged)
+	notes = chartNotes(in, unit, n, kept, sampled, outside, dups, thin, len(anchors) > manyAnchors, merged)
 	return charts, notes
 }
 
@@ -514,13 +514,13 @@ func peaksOf(res engine.Result) []domain.Fixed {
 }
 
 // chartNotes 给出图注：横轴口径、落点口径、估值口径，以及只在特定情形出现的说明。
-func chartNotes(in Input, n int, kept []int, sampled bool, outside, dups int, thin, aggregated bool, merged int) []string {
+func chartNotes(in Input, unit string, n int, kept []int, sampled bool, outside, dups int, thin, aggregated bool, merged int) []string {
 	notes := []string{
 		"横轴按 K 线顺序等距排布，刻度是 K 线开盘的 UTC 时刻，缺口以色带表示，不按时间比例；色带标出缺失的根数，悬浮显示起止的 UTC 时刻。",
 		"信号点按可用时刻、成交点按模拟成交时刻、净值与回撤点按该根 K 线的开盘时刻，各自落在所在槽位的中心；可用时刻落在缺口内的信号画在色带中心。",
 		"净值不含平仓费用；回撤只按收盘估值、从初始现金起算、跨缺口不重置；成交价含滑点。",
 		fmt.Sprintf("净值图中虚线是初始现金 %s %s，阶梯线是峰值（净值与初始现金的滚动最大值）。",
-			in.Result.Summary.InitialCash, in.Meta.QuoteUnit),
+			in.Result.Summary.InitialCash, unit),
 	}
 	if sampled {
 		notes = append(notes, fmt.Sprintf("已抽样：显示 %d / 共 %d 根，桶宽 %d 根，明细见 CSV。根数超过 %d 时价格图改画收盘价折线。",

@@ -16,7 +16,8 @@ import (
 // 守卫一：非测试源码的全模块不变量。它们都会让输出不可重复、依赖机器，或者绕过注入：
 //   - 不出现浮点字面量与浮点类型（本实现用大整数与有理数换算坐标，全模块为零浮点）；
 //   - 不出现取机器时间、本地时区、工作目录、主机名、环境变量的调用，也不出现睡眠与定时器；
-//     唯一的例外按「文件加选择子」豁免：internal/clock/real.go 里的 time.Now 与 time.Sleep；
+//     例外按「文件加选择子」豁免，只有两处：internal/clock/real.go 里的 time.Now 与 time.Sleep；
+//     测试用的协议桩 internal/teststub/okx/okx.go 里的 time.After（给挂起的请求兜底，桩不是测试文件）；
 //   - 不出现点导入（点导入后直接写 Now()，按导入路径匹配就拦不住）；
 //   - 不出现 InsecureSkipVerify（选择子或复合字面量的键都算）；
 //   - clock.NewReal 只允许在 cmd/quay/ 下的文件里引用。
@@ -115,8 +116,11 @@ var bannedSelectors = map[string]map[string]bool{
 }
 
 // timeWhitelist 是「文件加选择子」的豁免：只有这些文件里可以出现 time 包的这些选择子。
+// 协议桩是测试设施，但它的文件名不是 _test.go，所以给挂起的请求兜底用的 time.After 要在这里放行；
+// 它仍然不许读机器时间（time.Now、time.Since）。
 var timeWhitelist = map[string]map[string]bool{
-	"internal/clock/real.go": setOf("Now", "Sleep"),
+	"internal/clock/real.go":       setOf("Now", "Sleep"),
+	"internal/teststub/okx/okx.go": setOf("After"),
 }
 
 const (
@@ -133,6 +137,7 @@ var layers = map[string]int{
 	"internal/outdir":        1,
 	"internal/dataset":       2,
 	"internal/wire":          2,
+	"internal/teststub/okx":  2,
 	"internal/source/okx":    3,
 	"internal/source/voyage": 3,
 	"internal/strategy":      3,

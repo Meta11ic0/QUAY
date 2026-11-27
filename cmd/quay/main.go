@@ -1,6 +1,6 @@
 // quay 是本地行情策略研究与模拟回测工具，位于 VoyageFeed 的下游。
 // 本文件承载顶层分发、各子命令参数契约校验与退出码；sample 与 validate
-// 在 S1 落地，backtest 在 S2 落地（流程见 backtest.go），fetch 与 paper 仍为存根。
+// 分别负责本地样本、数据集校验、回测和历史行情下载。
 package main
 
 import (
@@ -13,9 +13,12 @@ import (
 	"strings"
 	"time"
 
+	"example.com/quay/internal/clock"
 	"example.com/quay/internal/dataset"
 	"example.com/quay/internal/domain"
 	"example.com/quay/internal/outdir"
+	"example.com/quay/internal/source/okx"
+	"example.com/quay/internal/source/voyage"
 )
 
 const (
@@ -36,7 +39,7 @@ const topLevelUsage = `quay 是本地行情策略研究与模拟回测工具（�
 命令:
   sample     生成内置五根 K 线黄金样本数据集
   validate   校验数据集的元数据、CSV 内容与指纹
-  fetch      从 OKX 或 VoyageFeed 拉取历史 1m K 线
+  fetch      从 OKX 或 VoyageFeed 拉取已结束区间的历史 1m K 线
   backtest   对数据集或实时录制会话运行回测，输出明细与报告
   paper      连接 OKX 实时行情进行模拟交易
   version    打印版本信息
@@ -218,16 +221,19 @@ func runValidate(stdout, stderr io.Writer, args []string) int {
 func runFetch(stdout, stderr io.Writer, args []string) int {
 	fs := newQuietFlagSet("fetch")
 	source := fs.String("source", "", "数据源（必填）：okx 或 voyagefeed")
-	from := fs.String("from", "", "起始时刻（必填于 okx 或与 --last 二选一于 voyagefeed），RFC3339 UTC 且对齐分钟，如 2025-01-01T00:00:00Z")
-	to := fs.String("to", "", "结束时刻（开区间端点，同 --from 的格式要求），须晚于 --from")
-	out := fs.String("out", "", "输出目录（必填），独占创建，父目录须先存在")
+	from := fs.String("from", "", "起始时刻（okx 必填；voyagefeed 与 --last 二选一），RFC3339 UTC 且对齐分钟，如 2025-01-01T00:00:00Z")
+	to := fs.String("to", "", "结束时刻（半开区间的右端点），须晚于 --from 且不晚于数据源时钟")
+	out := fs.String("out", "", "输出目录（必填），独占创建，父目录须先存在；成功时含 bars.csv、dataset.json 与 raw/（每次请求的元数据与响应正文），失败时只留 raw/ 与 failure.json（内部错误只有 raw/；failure.json 写不出时两者都可能没有）")
 	market := fs.String("market", "", "市场 ID（voyagefeed 必填，如 one-piece-dev）")
 	instrument := fs.String("instrument", "", "标的代码（voyagefeed 必填）")
-	last := fs.String("last", "", "最近区间（仅 voyagefeed，替代 --from/--to），<N>m 形式且 N 为正整数，如 30m")
-	fs.String("base-url", "", "API 基址（可选，仅协议与主机端口，路径由适配器追加；默认按 --source：okx 为 https://openapi.okx.com，voyagefeed 为 http://127.0.0.1:8787）")
+	last := fs.String("last", "", "最近区间（仅 voyagefeed，替代 --from/--to），<N>m 形式且 N 为 1–1440，如 30m")
+	base := fs.String("base-url", "", "API 基址（可选）：只有协议与主机，可带端口，不得带用户信息、路径（末尾单独一个斜杠除外）、查询或片段；okx 须为 https://（其他地区按 OKX 文档替换为对应的通用端点），voyagefeed 可用 http:// 或 https://；默认按 --source：okx 为 https://openapi.okx.com，voyagefeed 为 http://127.0.0.1:8787")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
-			writeCommandUsage(stdout, "fetch", "从 OKX 或 VoyageFeed 拉取历史 1m K 线并规范化为数据集。", fs)
+			writeCommandUsage(stdout, "fetch", "从 OKX 或 VoyageFeed 拉取已结束区间的 1m K 线并生成数据集。\n"+
+				"单次至多 31 天。OKX 固定 BTC-USDT 现货，每分钟须有一根。VoyageFeed 按模拟时钟确定窗口，允许缺分钟。\n\n"+
+				"OKX：quay fetch --source okx --from 2025-01-01T00:00:00Z --to 2025-01-01T06:00:00Z --out out/btc-20250101\n"+
+				"VoyageFeed：quay fetch --source voyagefeed --market one-piece-dev --instrument D14001F4649BOP --last 30m --out out/voyage-bars", fs)
 			return 0
 		}
 		fmt.Fprintf(stderr, "quay fetch: %v\n运行 'quay fetch --help' 查看用法。\n", err)
@@ -251,11 +257,15 @@ func runFetch(stdout, stderr io.Writer, args []string) int {
 	if *out == "" {
 		return fail("缺少必填参数 --out")
 	}
+	var lastMinutes int
 	if *source == "okx" {
-		for _, name := range []string{"last", "market", "instrument"} {
+		for _, name := range []string{"last", "market"} {
 			if wasSet(fs, name) {
 				return fail("--source okx 不支持 --%s（该参数属于 voyagefeed）", name)
 			}
+		}
+		if wasSet(fs, "instrument") {
+			return fail("okx 源固定拉取 BTC-USDT，不接受 --instrument")
 		}
 		if *from == "" {
 			return fail("缺少必填参数 --from")
@@ -270,22 +280,22 @@ func runFetch(stdout, stderr io.Writer, args []string) int {
 		if *instrument == "" {
 			return fail("缺少必填参数 --instrument")
 		}
-		hasRange := *from != "" || *to != ""
-		if hasRange && *last != "" {
+		hasRange := wasSet(fs, "from") || wasSet(fs, "to")
+		hasLast := wasSet(fs, "last")
+		if hasRange && hasLast {
 			return fail("--last 与 --from/--to 互斥，只能提供其一")
 		}
-		if !hasRange && *last == "" {
+		if !hasRange && !hasLast {
 			return fail("时间范围须提供 --from/--to 或 --last 之一")
 		}
-		if *from == "" && *to != "" {
+		if hasRange && (*from == "" || *to == "") {
 			return fail("--from 与 --to 须成对提供")
 		}
-		if *from != "" && *to == "" {
-			return fail("--from 与 --to 须成对提供")
-		}
-		if *last != "" {
-			if _, ok := parseLastMinutes(*last); !ok {
-				return fail("--last 须为 <N>m 形式且 N 为正整数（如 30m），得到 %q", *last)
+		if hasLast {
+			var ok bool
+			lastMinutes, ok = parseLastMinutes(*last)
+			if !ok || lastMinutes > 1440 {
+				return fail("--last 须为 <N>m 形式且 N 为 1–1440（如 30m），得到 %q", *last)
 			}
 		}
 	}
@@ -302,8 +312,42 @@ func runFetch(stdout, stderr io.Writer, args []string) int {
 			return fail("--from 须早于 --to")
 		}
 	}
-	fmt.Fprintln(stderr, "quay fetch: not implemented yet (planned in S4 for okx, S5 for voyagefeed)")
-	return 4
+	if *source == "okx" {
+		line, err := runFetchWith(fetchInput{
+			out: *out, fromMS: fromT.UnixMilli(), toMS: toT.UnixMilli(), baseRaw: *base,
+			limits: okx.DefaultLimits(), fs: outdir.OSFS{}, clock: clock.NewReal(),
+		})
+		if err != nil {
+			fetchFailure(stderr, err)
+			return domain.ExitCodeOf(err)
+		}
+		fmt.Fprintln(stdout, line)
+		return 0
+	}
+	if err := voyage.ValidateIDs(*market, *instrument); err != nil {
+		return fail("%v", err)
+	}
+	baseURL, err := voyage.ParseBaseURL(*base)
+	if err != nil {
+		return fail("%v", err)
+	}
+	var fromMS, toMS int64
+	if lastMinutes == 0 {
+		if fromT.UnixMilli() < 0 || toT.Sub(fromT) > 31*24*time.Hour {
+			return fail("VoyageFeed 的 --from 须不早于 1970-01-01T00:00:00Z，单次时间范围最多 31 天")
+		}
+		fromMS, toMS = fromT.UnixMilli(), toT.UnixMilli()
+	}
+	line, err := runFetchVoyage(*out, voyage.Input{
+		Base: baseURL, Market: *market, Instrument: *instrument,
+		FromMS: fromMS, ToMS: toMS, LastMinutes: lastMinutes,
+	})
+	if err != nil {
+		fetchFailure(stderr, err)
+		return domain.ExitCodeOf(err)
+	}
+	fmt.Fprintln(stdout, line)
+	return 0
 }
 
 func runBacktest(stdout, stderr io.Writer, args []string) int {

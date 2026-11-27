@@ -1,0 +1,25 @@
+用法: quay fetch [flags]
+
+从 OKX 或 VoyageFeed 拉取已结束区间的 1m K 线并生成数据集。
+单次至多 31 天。OKX 固定 BTC-USDT 现货，每分钟须有一根。VoyageFeed 按模拟时钟确定窗口，允许缺分钟。
+
+OKX：quay fetch --source okx --from 2025-01-01T00:00:00Z --to 2025-01-01T06:00:00Z --out out/btc-20250101
+VoyageFeed：quay fetch --source voyagefeed --market one-piece-dev --instrument D14001F4649BOP --last 30m --out out/voyage-bars
+
+参数:
+  -base-url string
+    	API 基址（可选）：只有协议与主机，可带端口，不得带用户信息、路径（末尾单独一个斜杠除外）、查询或片段；okx 须为 https://（其他地区按 OKX 文档替换为对应的通用端点），voyagefeed 可用 http:// 或 https://；默认按 --source：okx 为 https://openapi.okx.com，voyagefeed 为 http://127.0.0.1:8787
+  -from string
+    	起始时刻（okx 必填；voyagefeed 与 --last 二选一），RFC3339 UTC 且对齐分钟，如 2025-01-01T00:00:00Z
+  -instrument string
+    	标的代码（voyagefeed 必填）
+  -last string
+    	最近区间（仅 voyagefeed，替代 --from/--to），<N>m 形式且 N 为 1–1440，如 30m
+  -market string
+    	市场 ID（voyagefeed 必填，如 one-piece-dev）
+  -out string
+    	输出目录（必填），独占创建，父目录须先存在；成功时含 bars.csv、dataset.json 与 raw/（每次请求的元数据与响应正文），失败时只留 raw/ 与 failure.json（内部错误只有 raw/；failure.json 写不出时两者都可能没有）
+  -source string
+    	数据源（必填）：okx 或 voyagefeed
+  -to string
+    	结束时刻（半开区间的右端点），须晚于 --from 且不晚于数据源时钟

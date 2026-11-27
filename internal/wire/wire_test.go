@@ -95,6 +95,19 @@ func TestParseRetryAfter(t *testing.T) {
 	}
 }
 
+func TestParseRetryAfterRoundsDateUp(t *testing.T) {
+	date := baseTime.Add(750 * time.Millisecond)
+	header := []string{baseTime.Add(31 * time.Second).Format(http.TimeFormat)}
+	got := ParseRetryAfter(header, date, true, time.Minute)
+	if got.Kind != RetryAfterDate || got.Wait != 31*time.Second {
+		t.Fatalf("30.25 秒应向上取到 31 秒: %+v", got)
+	}
+	got = ParseRetryAfter(header, date, true, 30*time.Second)
+	if got.Kind != RetryAfterTooLong || got.Asked != 31*time.Second {
+		t.Fatalf("向上取整后应超过 30 秒上限: %+v", got)
+	}
+}
+
 func TestWaitForRetry(t *testing.T) {
 	cases := []struct {
 		backoff, retry, throttle, want time.Duration
@@ -371,5 +384,18 @@ func TestNewClient(t *testing.T) {
 	}
 	if _, err := NewClient(nil, 5*time.Second).Get(tlsSrv.URL); err == nil || !strings.Contains(err.Error(), "certificate") {
 		t.Errorf("不注入根证书池时系统根证书不认这张证书，应校验失败: %v", err)
+	}
+}
+
+// 客户端保持标准库的代理行为：测试与生产里「经环境变量指定的代理」这一道保证（cmd/quay 的 TestMain 把它指向假代理）
+// 靠的是它；自定义传输若把 Proxy 置空，请求会绕过代理直接出去。
+func TestNewClientKeepsProxyFromEnvironment(t *testing.T) {
+	tr, ok := NewClient(nil, time.Second).Transport.(*http.Transport)
+	if !ok || tr.Proxy == nil {
+		t.Fatalf("NewClient 的传输应保持标准库的 ProxyFromEnvironment")
+	}
+	req, _ := http.NewRequest(http.MethodGet, "https://example.invalid/", nil)
+	if _, err := tr.Proxy(req); err != nil {
+		t.Errorf("代理函数应可调用: %v", err)
 	}
 }

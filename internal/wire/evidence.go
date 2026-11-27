@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"path/filepath"
 	"time"
 
@@ -46,6 +47,8 @@ type Meta struct {
 	BodyComplete bool `json:"body_complete"`
 	// Error 是这次尝试的传输错误或读正文错误的说明（净化后），没有错误时为空串。
 	Error string `json:"error"`
+	// AsOfSeq 是 VoyageFeed K 线响应采用的序号，其余请求留空。
+	AsOfSeq string `json:"as_of_seq,omitempty"`
 }
 
 // BodyName 与 MetaName 是第 seq 次尝试的两个证据文件名。文件名只由序号决定，不含上游的任何内容。
@@ -61,6 +64,8 @@ type Recorder struct {
 	dir   string
 	clock clock.Clock
 	next  int
+	// written 是成功写出的证据字节数（正文与 meta 都算）。
+	written int64
 }
 
 // NewRecorder 建一个证据记录器：证据写到 dir 下的 raw/，时刻取自 c。
@@ -70,6 +75,9 @@ func NewRecorder(fs outdir.FS, dir string, c clock.Clock) *Recorder {
 
 // Next 是下一次尝试将使用的序号。
 func (r *Recorder) Next() int { return r.next }
+
+// Bytes 是成功写出的证据字节数，正文与 meta 都算。
+func (r *Recorder) Bytes() int64 { return r.written }
 
 // Save 落盘一次尝试的证据：先写正文（读到了字节才写），再写 meta（它是这次记录的收尾标记）。
 // meta 的 Sequence 与 BodyBytes 等由调用方填好；seq 必须等于下一个序号（从 1 起，连续）。
@@ -117,11 +125,15 @@ func (r *Recorder) write(name string, data []byte) error {
 		return domain.NewFault(domain.FaultIO, domain.ReasonOutWrite, rel,
 			"保存原始证据 %s 失败: %s", filepath.Join(r.dir, rel), domain.CleanText(ErrText(err), domain.MaxFragmentBytes))
 	}
+	r.written += int64(len(data))
 	return nil
 }
 
 // ErrText 取系统错误里最里层的说明，去掉 url.Error 那层带 URL 的前缀。
 func ErrText(err error) string {
+	if err == nil {
+		return ""
+	}
 	var ue interface{ Unwrap() error }
 	for err != nil && errors.As(err, &ue) {
 		next := ue.Unwrap()
@@ -137,4 +149,20 @@ func ErrText(err error) string {
 func BodySHA(body []byte) string {
 	sum := sha256.Sum256(body)
 	return hex.EncodeToString(sum[:])
+}
+
+// ViaProxy 报告「没有拿到响应头」的错误是不是连不上代理：标准库把它包成 Op 为 proxyconnect 的 *net.OpError。
+// 代理接受了连接又断开的情形没有这个标记，判不出来。代理环境变量本机没设时，不会有这种错误。
+func ViaProxy(err error) bool {
+	var op *net.OpError
+	return errors.As(err, &op) && op.Op == "proxyconnect"
+}
+
+// TransportText 是没有拿到响应头时写进证据的说明：连不上代理时点明是代理，其后是最内层的系统说明。
+// 只留最内层的话，「连接被拒」分不清是代理、基址还是上游。
+func TransportText(err error) string {
+	if ViaProxy(err) {
+		return "连接代理失败: " + ErrText(err)
+	}
+	return ErrText(err)
 }

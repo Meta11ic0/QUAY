@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""quay S3 变异清单（重建版，基准 git 提交 c494efd）。
+"""quay S3 与 S4 的变异清单。
 
 每个变异是一组「文件、原串、替换串」的编辑（同一文件的多处编辑按顺序施加）。
 原串在该文件里必须恰好出现一次；原串一律不跨 gofmt 可能改动的对齐空白（结构体字段、
@@ -1285,6 +1285,915 @@ _add("X-method-first-bar", MAIN_EQ_QUANT, "量化席文字", "「第一根有正
     TABLES,
     "的第一根有正成交量的 K 线上以开盘价模拟成交",
     "的第一根 K 线上以开盘价模拟成交")])
+
+
+def _add_s4_mutations() -> None:
+    """登记 S4 的新增变异，并将 13 个 S3 变异移到现有源码位置。"""
+    JUDGE = "internal/source/okx/judge.go"
+    PAGE = "internal/source/okx/page.go"
+    CLIENT = "internal/source/okx/client.go"
+    MSGS = "internal/source/okx/messages.go"
+    URL = "internal/source/okx/url.go"
+    LIMITS = "internal/source/okx/limits.go"
+    WIRE = "internal/wire/wire.go"
+    EVID = "internal/wire/evidence.go"
+    WCLIENT = "internal/wire/client.go"
+    JSONX = "internal/domain/jsonx.go"
+    TEXT = "internal/domain/text.go"
+    FAULT = "internal/domain/fault.go"
+    FAIL = "internal/domain/failure.go"
+    MERGE = "internal/dataset/merge.go"
+    BUILD = "internal/dataset/build.go"
+    OUTDIR = "internal/outdir/fs.go"
+    FETCH = "cmd/quay/fetch.go"
+    MAIN = "cmd/quay/main.go"
+    REPORT_JSON = "internal/report/json.go"
+    NAMES = "internal/report/names.go"
+    MAIN_AGENT = "主 Agent"
+    TEST = "测试席"
+    STUB = "internal/teststub/okx/okx.go"
+    BACKTEST = "cmd/quay/backtest.go"
+
+    REVISIONS = {}
+
+    # ============================ R 组：下载循环（分页、重试、节流、预算） ============================
+
+    _add("S4-R1", MAIN_AGENT, "S4 下载循环", "翻页游标多走一根（漏掉边界上的一根）", [(
+        CLIENT, "\t\tcursor = page.MinTS\n", "\t\tcursor = page.MinTS + domain.BarMs\n")],
+        "上一页最早一根不再出现在下一页的 after 里；窗口内紧跟其后的一根取不到，应当以 data_gap 失败而不是成功。")
+
+    _add("S4-R2", MAIN_AGENT, "S4 下载循环", "首个游标不是 to（漏掉最后一根）", [(
+        CLIENT, "\tcursor := in.ToMS\n", "\tcursor := in.ToMS - domain.BarMs\n")],
+        "桩只给严格早于 after 的行，所以 to 之前的那一根取不到。")
+
+    _add("S4-R3", MAIN_AGENT, "S4 下载循环", "终止条件差一根（最小开盘恰等于 from 时还翻一页）", [(
+        CLIENT, "\t\tif page.MinTS <= in.FromMS {\n\t\t\tbreak\n", "\t\tif page.MinTS < in.FromMS {\n\t\t\tbreak\n")],
+        "恰在 from 的一根就是覆盖，应当停；多翻一页会多一次请求，或者在没有更早数据时报空页。")
+
+    _add("S4-R4", MAIN_AGENT, "S4 下载循环", "游标停滞的判定差一（最小开盘恰等于游标时不报）", [(
+        CLIENT, "\t\tif page.MinTS >= cursor {\n", "\t\tif page.MinTS > cursor {\n")],
+        "恰等于游标就翻不动；不报的话下一次请求与这一次完全相同。")
+
+    _add("S4-R5", MAIN_AGENT, "S4 下载循环", "重试预算按整次下载计而不是按请求计", [(
+        CLIENT, "if !dec.retry || trail.retries >= d.in.Limits.MaxRetries {", "if !dec.retry || d.retries >= d.in.Limits.MaxRetries {")],
+        "第二页起一次失败都不能重试。")
+
+    _add("S4-R6", MAIN_AGENT, "S4 下载循环", "退避不递增（每次都等 1 秒）", [(
+        CLIENT, "\treturn b[min(retry, len(b)-1)]\n", "\treturn b[0]\n")],
+        "睡眠序列应当是 1、2、4 秒。")
+
+    _add("S4-R7", MAIN_AGENT, "S4 下载循环", "重试前的等待只取退避，不看 Retry-After", [(
+        CLIENT, "\t\twait := wire.WaitForRetry(backoff, dec.retryAfter.Wait, d.throttleWait())\n", "\t\twait := backoff\n")],
+        "Retry-After: 5 应当睡 5 秒。")
+
+    _add("S4-R8", MAIN_AGENT, "S4 下载循环", "相邻两次尝试之间不节流", [(
+        CLIENT, "\treturn max(d.in.Limits.MinInterval-d.in.Clock.Now().Sub(d.lastStart), 0)\n", "\treturn 0\n")],
+        "翻页前应当补足 250 毫秒。")
+
+    _add("S4-R9", MAIN_AGENT, "S4 下载循环", "翻到新页时不判尝试次数的上限", [(
+        CLIENT, L("\t\t// 翻到新页（或首页）时次数已满。重试路径在循环末尾先判，不会睡一轮才到这里。",
+                  "\t\tif d.attempts >= d.in.Limits.MaxAttempts {"),
+        "\t\tif false {")],
+        "恰 200 次允许、第 201 次不发。")
+
+    _add("S4-R10", MAIN_AGENT, "S4 下载循环", "首个请求之前也节流", [(
+        CLIENT, "\tif d.lastStart.IsZero() {\n\t\treturn 0\n\t}\n\treturn max(d.in.Limits.MinInterval", "\treturn max(d.in.Limits.MinInterval")],
+        "首个请求前不睡。")
+
+    _add("S4-R11", MAIN_AGENT, "S4 下载循环", "覆盖 from 之后继续翻页", [(
+        CLIENT, "\t\tif page.MinTS <= in.FromMS {\n\t\t\tbreak\n", "\t\tif false {\n\t\t\tbreak\n")],
+        "其后不发请求；31 天满页恰 149 次。")
+
+    _add("S4-R12", MAIN_AGENT, "S4 下载循环", "退避按整次下载累计而不是每页从 1 秒起", [(
+        CLIENT, "\t\tbackoff := d.backoff(trail.retries)\n", "\t\tbackoff := d.backoff(d.retries)\n")],
+        "第 3 页的第一次重试应当等 1 秒，不是 4 秒。")
+
+    _add("S4-R13", TEST, "S4 下载循环", "上一次失败本该重试而次数已满时先睡满退避再报", [(
+        CLIENT, L("\t\tif d.attempts >= d.in.Limits.MaxAttempts {",
+                  "\t\t\t// 这一次失败本该重试，但尝试次数已到上限：不再等，也不再发，消息里带上这一次的结果。",
+                  "\t\t\treturn nil, trail, d.budgetFault(trail, dec.draft)",
+                  "\t\t}"),
+        "\t\tif false {\n\t\t}")],
+        "v4.2 C5：次数已满时不为发不出的重试等待；睡眠序列的末尾不该多一次。")
+
+    _add("S4-R14", TEST, "S4 下载循环", "预算消息不带最后一次尝试的结果", [(
+        CLIENT, L("\tif pending != nil {",
+                  "\t\tdraft.detail += fmt.Sprintf(\"；第 %d 次请求的结果是%s，因达到尝试次数上限没有再重试\", d.attempts, resultText(pending))"),
+        "\tif false {\n\t\tdraft.detail += fmt.Sprintf(\"；第 %d 次请求的结果是%s，因达到尝试次数上限没有再重试\", d.attempts, resultText(pending))")],
+        "v4.2 C5：第 200 次是待重试的失败时，消息带上它的结果。")
+
+    _add("S4-R15", TEST, "S4 下载循环", "把合法的 Unix 纪元零毫秒当作最小值未初始化", [(
+        PAGE, "\t\tif k == 0 || row.OpenMS < page.MinTS {\n",
+        "\t\tif page.MinTS == 0 || row.OpenMS < page.MinTS {\n")],
+        "升序页同时包含 0 和 60000 时，最小开盘必须为 0；完整区间无需再发请求。")
+
+    # ============================ B 组：正文、限长读与上限 ============================
+
+    _add("S4-B1", MAIN_AGENT, "S4 正文与上限", "读到「上限加一字节」不判超限（多读一字节才判）", [(
+        JUDGE, "\tlimitHit := a.readErr == nil && !a.readTimeout && int64(len(a.body)) > a.limit\n",
+        "\tlimitHit := a.readErr == nil && !a.readTimeout && int64(len(a.body)) > a.limit+1\n")],
+        "恰等于上限允许、多一字节拒绝。")
+
+    _add("S4-B2", MAIN_AGENT, "S4 正文与上限", "读上限不取累计剩余", [(
+        CLIENT, "\ta.limit = min(lim.MaxBodyBytes, max(lim.MaxTotalBytes-d.total, 0))\n", "\ta.limit = lim.MaxBodyBytes\n")],
+        "累计上限应当在最后一页触发。")
+
+    _add("S4-B3", MAIN_AGENT, "S4 正文与上限", "累计字节数不计正文", [(
+        CLIENT, "\td.total += int64(len(body))\n\ta.body = body\n", "\ta.body = body\n")],
+        "累计上限永远不会触发。")
+
+    _add("S4-B4", MAIN_AGENT, "S4 正文与上限", "被截断的正文也标成完整", [(
+        CLIENT, "\tmeta.BodyComplete = rerr == nil && int64(len(body)) <= a.limit\n", "\tmeta.BodyComplete = true\n")],
+        "证据指向要按完整性二选一。")
+
+    _add("S4-B5", MAIN_AGENT, "S4 正文与上限", "截断说明里已收到的字节数写成 0", [(
+        JUDGE, 'fmt.Sprintf("的正文传输中断，已收到 %d 字节", len(a.body))', 'fmt.Sprintf("的正文传输中断，已收到 %d 字节", 0)')],
+        "说明里写的是实际读到的字节数。")
+
+    _add("S4-B6", MAIN_AGENT, "S4 正文与上限", "读正文超时在 429、5xx 上不重试", [(
+        JUDGE, "\t\tif a.status == http.StatusOK || retryableStatus(a.status) {\n\t\t\treturn retrying(&faultDraft{kind: domain.FaultUpstream, reason: domain.ReasonUpstreamTimeout, category: catTimeout,\n\t\t\t\tlocation: a.loc(), detail: \"读正文时超出时间预算\"}",
+        "\t\tif a.status == http.StatusOK {\n\t\t\treturn retrying(&faultDraft{kind: domain.FaultUpstream, reason: domain.ReasonUpstreamTimeout, category: catTimeout,\n\t\t\t\tlocation: a.loc(), detail: \"读正文时超出时间预算\"}")],
+        "v4.2：会被重试的状态上读正文超时是 upstream_timeout，重试。")
+
+    _add("S4-B7", MAIN_AGENT, "S4 正文与上限", "单响应超限也重试", [(
+        JUDGE, L("\t\treturn failing(&faultDraft{kind: domain.FaultUpstream, reason: domain.ReasonUpstreamBodyTooLarge, category: catTooLarge,",
+                 "\t\t\tlocation: a.loc(), detail: \"的正文超过单响应上限 \" + limitText(lim.MaxBodyBytes)})"),
+        L("\t\treturn retrying(&faultDraft{kind: domain.FaultUpstream, reason: domain.ReasonUpstreamBodyTooLarge, category: catTooLarge,",
+          "\t\t\tlocation: a.loc(), detail: \"的正文超过单响应上限 \" + limitText(lim.MaxBodyBytes)}, wire.RetryAfter{})"))],
+        "单响应超限不重试，恰 1 次尝试。")
+
+    _add("S4-B8", MAIN_AGENT, "S4 正文与上限", "没读到字节也建 .body", [(
+        EVID, "\tif len(body) > 0 {\n\t\tif err := r.write(BodyName(seq), body); err != nil {",
+        "\tif true {\n\t\tif err := r.write(BodyName(seq), body); err != nil {")],
+        "没有读到任何字节时不建 .body。")
+
+    _add("S4-B9", MAIN_AGENT, "S4 正文与上限", "JSON 在值的中途结束被当成空页", [(
+        PAGE, L("\t\tif je.Kind == domain.JSONTruncated {",
+                "\t\t\treturn nil, draftUpstream(domain.ReasonUpstreamBodyTruncated,",
+                "\t\t\t\t\"的正文已收齐（%d 字节），但 JSON 在值的中途结束\", len(body))",
+                "\t\t}"),
+        "\t\tif je.Kind == domain.JSONTruncated {\n\t\t\treturn &Page{}, nil\n\t\t}")],
+        "两者同为退 3、不重试、恰 1 次尝试，只有原因码不同。")
+
+    _add("S4-B10", MAIN_AGENT, "S4 正文与上限", "限长读少读一字节（恰等于上限的正文被截断）", [(
+        WIRE, "\treturn io.ReadAll(io.LimitReader(r, limit+1))\n", "\treturn io.ReadAll(io.LimitReader(r, limit))\n")],
+        "恰等于上限应通过。")
+
+    _add("S4-B11", MAIN_AGENT, "S4 正文与上限", "单响应上限差一（恰等于上限也判超限）", [(
+        JUDGE, "\tlimitHit := a.readErr == nil && !a.readTimeout && int64(len(a.body)) > a.limit\n",
+        "\tlimitHit := a.readErr == nil && !a.readTimeout && int64(len(a.body)) >= a.limit\n")],
+        "恰等于上限允许。")
+
+    _add("S4-B12", MAIN_AGENT, "S4 正文与上限", "累计上限被触及时也重试", [(
+        JUDGE, L("\t\treturn failing(&faultDraft{kind: domain.FaultUpstream, reason: domain.ReasonUpstreamBudgetExceeded, category: catBudget,",
+                 "\t\t\tlocation: a.loc(), detail: \"正文的累计字节数达到单次下载上限 \" + limitText(lim.MaxTotalBytes)})"),
+        L("\t\treturn retrying(&faultDraft{kind: domain.FaultUpstream, reason: domain.ReasonUpstreamBudgetExceeded, category: catBudget,",
+          "\t\t\tlocation: a.loc(), detail: \"正文的累计字节数达到单次下载上限 \" + limitText(lim.MaxTotalBytes)}, wire.RetryAfter{})"))],
+        "累计上限是本地预算，不重试。")
+
+    _add("S4-B13", MAIN_AGENT, "S4 正文与上限", "JSON 层截断被重试", [(
+        JUDGE, "\treturn failing(draft)\n}\n",
+        "\tif draft.reason == domain.ReasonUpstreamBodyTruncated {\n\t\treturn retrying(draft, wire.RetryAfter{})\n\t}\n\treturn failing(draft)\n}\n")],
+        "JSON 在值的中途结束不重试。")
+
+    _add("S4-B14", MAIN_AGENT, "S4 正文与上限", "成帧层截断不重试", [(
+        JUDGE, L("\tif a.readErr != nil {",
+                 "\t\treturn retrying(&faultDraft{kind: domain.FaultUpstream, reason: domain.ReasonUpstreamBodyTruncated, category: catTruncated,",
+                 "\t\t\tlocation: a.loc(), detail: fmt.Sprintf(\"的正文传输中断，已收到 %d 字节\", len(a.body))}, wire.RetryAfter{})"),
+        L("\tif a.readErr != nil {",
+          "\t\treturn failing(&faultDraft{kind: domain.FaultUpstream, reason: domain.ReasonUpstreamBodyTruncated, category: catTruncated,",
+          "\t\t\tlocation: a.loc(), detail: fmt.Sprintf(\"的正文传输中断，已收到 %d 字节\", len(a.body))})"))],
+        "成帧层截断重试。")
+
+    _add("S4-B15", MAIN_AGENT, "S4 正文与上限", "读正文超时的原因码写成网络错误", [(
+        JUDGE, "\t\t\treturn retrying(&faultDraft{kind: domain.FaultUpstream, reason: domain.ReasonUpstreamTimeout, category: catTimeout,\n\t\t\t\tlocation: a.loc(), detail: \"读正文时超出时间预算\"}",
+        "\t\t\treturn retrying(&faultDraft{kind: domain.FaultUpstream, reason: domain.ReasonUpstreamNetwork, category: catNetwork,\n\t\t\t\tlocation: a.loc(), detail: \"读正文时超出时间预算\"}")],
+        "原因码应为 upstream_timeout。")
+
+    _add("S4-B16", MAIN_AGENT, "S4 正文与上限", "读正文超时的部分正文被当成完整", [(
+        MSGS, "\tif a.readErr == nil && !a.readTimeout && int64(len(a.body)) <= a.limit {\n",
+        "\tif a.readErr == nil && int64(len(a.body)) <= a.limit {\n")],
+        "不完整写「已收到的部分见」。")
+
+    _add("S4-B17", MAIN_AGENT, "S4 正文与上限", "上限恰为 8 MiB 时报了预算码", [(
+        JUDGE, "\tif limitHit && a.limit < lim.MaxBodyBytes {\n", "\tif limitHit && a.limit <= lim.MaxBodyBytes {\n")],
+        "v4.1 C19：剩余额度恰等于 8 MiB 时归单响应超限。")
+
+    # ============================ J 组：JSON、信封与行校验 ============================
+
+    _add("S4-J1", MAIN_AGENT, "S4 JSON 与行", "行数上限差一（恰等于 limit 的页被拒）", [(
+        PAGE, "\tif len(rows) > pageLimit {\n", "\tif len(rows) >= pageLimit {\n")],
+        "满页恰 300 行应通过。")
+
+    _add("S4-J2", MAIN_AGENT, "S4 JSON 与行", "行数上限不判", [(
+        PAGE, "\tif len(rows) > pageLimit {\n", "\tif false {\n")],
+        "单页超过 300 行是 upstream_rows_over_limit。")
+
+    _add("S4-J3", MAIN_AGENT, "S4 JSON 与行", "confirm 的取值不校验", [(
+        PAGE, "\tif s[8] != \"0\" && s[8] != \"1\" {\n", "\tif false {\n")],
+        "confirm 只能是 \"0\" 或 \"1\"。")
+
+    _add("S4-J4", MAIN_AGENT, "S4 JSON 与行", "字段数不校验", [(
+        PAGE, "\tif len(cols) != rowColumns {\n", "\tif false {\n")],
+        "每行恰 9 个字符串；字段数不对还继续取 s[8] 会越界，或者放过坏行。")
+
+    _add("S4-J5", MAIN_AGENT, "S4 JSON 与行", "元素不是字符串不校验", [(
+        PAGE, "\t\tif len(c) == 0 || c[0] != '\"' {\n", "\t\tif false {\n")],
+        "DecodeString 对数字会报错，那一条路仍拒；带转义的写法不同在说明上，由黄金杀死。")
+
+    _add("S4-J6", MAIN_AGENT, "S4 JSON 与行", "ts 不对齐分钟也接受", [(
+        PAGE, "\tif err != nil || ms%domain.BarMs != 0 {\n", "\tif err != nil {\n")],
+        "ts 须对齐分钟。")
+
+    _add("S4-J7", MAIN_AGENT, "S4 JSON 与行", "行校验只看第一行", [(
+        PAGE, "\tfor k, raw := range rows {\n", "\tfor k, raw := range rows[:min(len(rows), 1)] {\n")],
+        "整页逐行校验，含窗口外与未确认的行。")
+
+    _add("S4-J8", MAIN_AGENT, "S4 JSON 与行", "null 被容忍", [(
+        JSONX, "\tcase nil:\n\t\treturn &JSONError{Kind: JSONNull, Path: path, Message: \"不允许 null\"}\n", "\tcase nil:\n\t\treturn nil\n")],
+        "任意位置不出现 null。")
+
+    _add("S4-J9", MAIN_AGENT, "S4 JSON 与行", "重复键被容忍", [(
+        JSONX, "\t\tif seen[key] {\n\t\t\treturn &JSONError{Kind: JSONDuplicateKey", "\t\tif false {\n\t\t\treturn &JSONError{Kind: JSONDuplicateKey")],
+        "同一对象内无重复键。")
+
+    _add("S4-J10", MAIN_AGENT, "S4 JSON 与行", "尾随内容被容忍", [(
+        JSONX, "\tif _, err := dec.Token(); !errors.Is(err, io.EOF) {\n\t\treturn &JSONError{Kind: JSONTrailing, Message: \"尾随多余的 JSON 内容\"}\n\t}\n",
+        "")],
+        "值之后除空白外没有其他内容。")
+
+    _add("S4-J11", MAIN_AGENT, "S4 JSON 与行", "空内容不报", [(
+        JSONX, "\tif len(bytes.TrimSpace(raw)) == 0 {\n\t\treturn &JSONError{Kind: JSONEmpty, Message: \"内容为空，不是合法的 JSON\"}\n\t}\n", "")],
+        "空正文或纯空白是 upstream_bad_response；不报的话解码器自己报语法错，类别不同。")
+
+    _add("S4-J12", MAIN_AGENT, "S4 JSON 与行", "缺 data 被容忍", [(
+        PAGE, "\tdataRaw, ok := fields[\"data\"]\n\tif !ok {\n", "\tdataRaw, ok := fields[\"data\"]\n\tif false {\n")],
+        "说明应是「缺少 data」。")
+
+    _add("S4-J13", MAIN_AGENT, "S4 JSON 与行", "code 不是字符串被容忍", [(
+        PAGE, "\tcode, err := domain.DecodeString(codeRaw)\n\tif err != nil {\n", "\tcode, err := domain.DecodeString(codeRaw)\n\tif false {\n")],
+        "不拦的话 code 为空串，被当成业务错误，原因码不对。")
+
+    _add("S4-J14", MAIN_AGENT, "S4 JSON 与行", "code 先于 data 判断的次序对调", [(
+        PAGE, "\t// code 先于 data 判断：错误响应里 data 的任意形态不该把业务错误掩盖成解析错误。\n\tif code != \"0\" {\n",
+        "\tif raw, ok := fields[\"data\"]; !ok || len(raw) == 0 || raw[0] != '[' {\n\t\tif code == \"0\" {\n\t\t\treturn nil, draftUpstream(domain.ReasonUpstreamBadResponse, \"的正文不是合法的响应信封（data 不是数组）\")\n\t\t}\n\t}\n\tif code != \"0\" {\n")],
+        "code=50011 加 data 不是数组应归 upstream_rate_limited（双故障子表）。")
+
+    _add("S4-J15", MAIN_AGENT, "S4 JSON 与行", "业务码 50011 当普通业务错误", [(
+        PAGE, "\t\tif code == \"50011\" {\n", "\t\tif false {\n")],
+        "50011 是限流，重试。")
+
+    _add("S4-J16", MAIN_AGENT, "S4 JSON 与行", "普通业务码当限流重试", [(
+        PAGE, "\t\treturn nil, &faultDraft{kind: domain.FaultUpstream, reason: domain.ReasonUpstreamBusiness, category: catBusiness,",
+        "\t\treturn nil, &faultDraft{kind: domain.FaultUpstream, reason: domain.ReasonUpstreamRateLimited, category: catRateLimited,")],
+        "其余业务码不重试。")
+
+    _add("S4-J17", MAIN_AGENT, "S4 JSON 与行", "业务消息不净化", [(
+        PAGE, "strconv.Quote(domain.CleanText(msg, domain.MaxFragmentBytes))", "strconv.Quote(msg)")],
+        "业务 msg 是对手方文本，净化并截到 256 字节。")
+
+    _add("S4-J18", MAIN_AGENT, "S4 JSON 与行", "未确认的行参与合并", [(
+        MERGE, "\t\tif !r.Confirmed {\n\t\t\tstats.UnconfirmedSkipped++\n\t\t\tunconfirmed[r.OpenMS] = true\n\t\t\tcontinue\n\t\t}\n",
+        "\t\tif !r.Confirmed {\n\t\t\tstats.UnconfirmedSkipped++\n\t\t\tunconfirmed[r.OpenMS] = true\n\t\t}\n")],
+        "未确认的行丢弃并计数，不进数据集。")
+
+    _add("S4-J19", MAIN_AGENT, "S4 JSON 与行", "同键不同值不报冲突", [(
+        MERGE, "\t\tcase conflict == nil:\n\t\t\tconflict = &Conflict{", "\t\tcase false:\n\t\t\tconflict = &Conflict{")],
+        "同键不同值是 data_conflict。")
+
+    _add("S4-J20", MAIN_AGENT, "S4 JSON 与行", "重复的行不计数", [(
+        MERGE, "\t\tcase sameValues(*prev, r):\n\t\t\tstats.DuplicatesIgnored++\n", "\t\tcase sameValues(*prev, r):\n\t\t\t_ = prev\n")],
+        "duplicates_ignored 如实计数。")
+
+    _add("S4-J21", MAIN_AGENT, "S4 JSON 与行", "窗口外的行不丢弃", [(
+        MERGE, "\t\tif r.OpenMS < fromMS || r.OpenMS >= toMS {\n\t\t\tcontinue\n\t\t}\n", "\t\tif false {\n\t\t\tcontinue\n\t\t}\n")],
+        "窗口外的行不进数据集，也不计数。")
+
+    _add("S4-J22", MAIN_AGENT, "S4 JSON 与行", "行号从 0 起", [
+        (PAGE, "bad.location = fmt.Sprintf(\"request %d row %d\", attempt, k+1)", "bad.location = fmt.Sprintf(\"request %d row %d\", attempt, k)"),
+        (PAGE, "bad.detail = fmt.Sprintf(\"data 数组第 %d 项%s\", k+1, bad.detail)", "bad.detail = fmt.Sprintf(\"data 数组第 %d 项%s\", k, bad.detail)")],
+        "row k 的 k 从 1 起，与说明一致。")
+
+    _add("S4-J23", MAIN_AGENT, "S4 JSON 与行", "深度上限被去掉", [(
+        JSONX, "const MaxJSONDepth = 32", "const MaxJSONDepth = 1 << 30")],
+        "32 层通过、33 层被拒；耗时用例的上界也会失败。")
+
+    _add("S4-J24", MAIN_AGENT, "S4 JSON 与行", "深度上限差一", [(
+        JSONX, "const MaxJSONDepth = 32", "const MaxJSONDepth = 33")],
+        "进入第 33 个容器就拒。")
+
+    _add("S4-J25", MAIN_AGENT, "S4 JSON 与行", "只有数组计入深度（对象不计）", [(
+        JSONX, "\t\tcase '{':\n\t\t\tif depth+1 > MaxJSONDepth {\n\t\t\t\treturn tooDeep(path)\n\t\t\t}\n\t\t\treturn walkObject(dec, path, depth+1, accept)",
+        "\t\tcase '{':\n\t\t\tif false {\n\t\t\t\treturn tooDeep(path)\n\t\t\t}\n\t\t\treturn walkObject(dec, path, depth+1, accept)")],
+        "按容器的层数计，数组与对象都算。")
+
+    _add("S4-J26", MAIN_AGENT, "S4 JSON 与行", "只有对象计入深度（数组不计）", [(
+        JSONX, "\t\tcase '[':\n\t\t\tif depth+1 > MaxJSONDepth {\n\t\t\t\treturn tooDeep(path)\n\t\t\t}\n\t\t\tfor dec.More() {",
+        "\t\tcase '[':\n\t\t\tif false {\n\t\t\t\treturn tooDeep(path)\n\t\t\t}\n\t\t\tfor dec.More() {")],
+        "同上；8 MiB 的括号输入的耗时上界也会失败。")
+
+    _add("S4-J27", MAIN_AGENT, "S4 JSON 与行", "净化不替换控制字符", [(
+        TEXT, "\t\tcase r == utf8.RuneError, unicode.IsControl(r), unicode.Is(unicode.Cf, r):\n\t\t\tb.WriteRune(utf8.RuneError)\n",
+        "\t\tcase r == utf8.RuneError, unicode.Is(unicode.Cf, r):\n\t\t\tb.WriteRune(utf8.RuneError)\n")],
+        "Cc 换成 U+FFFD，否则业务消息里的换行与 ESC 进 stderr。")
+
+    _add("S4-J28", MAIN_AGENT, "S4 JSON 与行", "净化不替换格式字符", [(
+        TEXT, "\t\tcase r == utf8.RuneError, unicode.IsControl(r), unicode.Is(unicode.Cf, r):\n\t\t\tb.WriteRune(utf8.RuneError)\n",
+        "\t\tcase r == utf8.RuneError, unicode.IsControl(r):\n\t\t\tb.WriteRune(utf8.RuneError)\n")],
+        "Cf（含 U+202E、U+200B）换成 U+FFFD。")
+
+    _add("S4-J29", MAIN_AGENT, "S4 JSON 与行", "片段的字节上限被去掉", [(
+        TEXT, "\tif len(s) <= max {\n\t\treturn s\n\t}\n\tcut := max - len(ellipsis)\n\tif cut < 0 {\n\t\treturn \"\"\n\t}\n",
+        "\tif len(s) <= max || max > 100 {\n\t\treturn s\n\t}\n\tcut := max - len(ellipsis)\n\tif cut < 0 {\n\t\treturn \"\"\n\t}")],
+        "进入 message 的单个片段不超过 256 字节，整条不超过 1024 字节（上限都是三位数，这个写法让截断永不发生）。")
+
+    _add("S4-J30", MAIN_AGENT, "S4 JSON 与行", "Content-Encoding 的比较区分大小写", [(
+        JUDGE, "\t\t\tif !strings.EqualFold(strings.TrimSpace(coding), \"identity\") {\n", "\t\t\tif strings.TrimSpace(coding) != \"identity\" {\n")],
+        "逐行、按逗号拆开、去空白、不分大小写。")
+
+    _add("S4-J31", MAIN_AGENT, "S4 JSON 与行", "Content-Encoding 只看第一行", [(
+        JUDGE, "\tfor _, line := range values {\n\t\tfor _, coding := range strings.Split(line, \",\") {\n",
+        "\tfor _, line := range values[:min(1, len(values))] {\n\t\tfor _, coding := range strings.Split(line, \",\") {\n")],
+        "v4.1 C19：同名头的第二行里的非 identity 编码也要拒。")
+
+    _add("S4-J32", TEST, "S4 JSON 与行", "ts 不走 domain.ParseMS", [(
+        PAGE, "\tms, err := domain.ParseMS(\"ts\", s[0])\n", "\tms, err := strconv.ParseInt(s[0], 10, 64)\n")],
+        "N4：适配器的 ts 与 TestParseMSErrors 守的是同一份实现（前导零、加号、空白等形态）。")
+
+    _add("S4-J33", TEST, "S4 JSON 与行", "成功清单只用 CSV 表头计算 bars_sha256", [(
+        BUILD, "SHA256Hex(barsCSV)", "SHA256Hex([]byte(barsHeaderLine))")],
+        "指纹必须覆盖已发布 CSV 的全部字节，可由 validate 和独立 CSV 字节预期核对。")
+
+    # ============================ T 组：传输、状态与 Retry-After ============================
+
+    TIMEOUT_RETRY = (L("\t\t\treturn retrying(&faultDraft{kind: domain.FaultUpstream, reason: domain.ReasonUpstreamTimeout, category: catTimeout,",
+                      "\t\t\t\tlocation: a.loc(), detail: \"在 \" + budgetText(lim.RequestTimeout) + \"内未收到完整响应\"}, wire.RetryAfter{})"),
+                     L("\t\t\treturn failing(&faultDraft{kind: domain.FaultUpstream, reason: domain.ReasonUpstreamTimeout, category: catTimeout,",
+                       "\t\t\t\tlocation: a.loc(), detail: \"在 \" + budgetText(lim.RequestTimeout) + \"内未收到完整响应\"})"))
+    _add("S4-T1", MAIN_AGENT, "S4 传输与状态", "超时不重试", [((JUDGE,) + TIMEOUT_RETRY)], "超时重试，耗尽退 3。")
+
+    _add("S4-T2", MAIN_AGENT, "S4 传输与状态", "429 不重试", [(
+        JUDGE, "\tif !retryableStatus(a.status) || a.retryAfter(lim).Kind == wire.RetryAfterTooLong {\n",
+        "\tif a.status == http.StatusTooManyRequests || !retryableStatus(a.status) || a.retryAfter(lim).Kind == wire.RetryAfterTooLong {\n")],
+        "429 重试。")
+
+    _add("S4-T3", MAIN_AGENT, "S4 传输与状态", "5xx 不重试", [(
+        JUDGE, "\tif !retryableStatus(a.status) || a.retryAfter(lim).Kind == wire.RetryAfterTooLong {\n",
+        "\tif a.status >= 500 || !retryableStatus(a.status) || a.retryAfter(lim).Kind == wire.RetryAfterTooLong {\n")],
+        "5xx 重试。")
+
+    _add("S4-T4", MAIN_AGENT, "S4 传输与状态", "3xx 也重试", [(
+        JUDGE, "\treturn status == http.StatusTooManyRequests || (status >= 500 && status <= 599)\n",
+        "\treturn status == http.StatusTooManyRequests || (status >= 300 && status <= 599)\n")],
+        "3xx 不重试。")
+
+    _add("S4-T5", MAIN_AGENT, "S4 传输与状态", "其余 4xx 也重试", [(
+        JUDGE, "\treturn status == http.StatusTooManyRequests || (status >= 500 && status <= 599)\n", "\treturn true\n")],
+        "400、403、404 不重试。")
+
+    _add("S4-T6", MAIN_AGENT, "S4 传输与状态", "证书错误即使此前握手成功过也不重试", [(
+        JUDGE, "\t\t\tif a.verified {\n\t\t\t\td.detail = \"的 TLS 证书校验失败（本次运行里此前已成功握手过）\"",
+        "\t\t\tif false {\n\t\t\t\td.detail = \"的 TLS 证书校验失败（本次运行里此前已成功握手过）\"")],
+        "此前握手成功过之后，证书错误按普通网络错误重试。")
+
+    _add("S4-T7", MAIN_AGENT, "S4 传输与状态", "「此前成功握手过」恒为真", [(
+        CLIENT, "verified: d.handshaked.Load()}", "verified: true}")],
+        "首次请求的证书错误不重试。")
+
+    _add("S4-T8", MAIN_AGENT, "S4 传输与状态", "「此前成功握手过」恒为假", [(
+        CLIENT, "verified: d.handshaked.Load()}", "verified: false}")],
+        "成功一页之后的证书错误重试。")
+
+    NET_RETRY = (L("\t\treturn retrying(&faultDraft{kind: domain.FaultUpstream, reason: domain.ReasonUpstreamNetwork, category: catNetwork,",
+                  "\t\t\tlocation: a.loc(), detail: where, fragment: systemErrText(a.transportErr)}, wire.RetryAfter{})"),
+                 L("\t\treturn failing(&faultDraft{kind: domain.FaultUpstream, reason: domain.ReasonUpstreamNetwork, category: catNetwork,",
+                   "\t\t\tlocation: a.loc(), detail: where, fragment: systemErrText(a.transportErr)})"))
+    _add("S4-T9", MAIN_AGENT, "S4 传输与状态", "断连不重试", [((JUDGE,) + NET_RETRY)], "没有拿到响应头的普通网络错误重试。")
+
+    _add("S4-T10", MAIN_AGENT, "S4 传输与状态", "系统错误原文不净化、不截断", [(
+        JUDGE, "func systemErrText(err error) string {\n\treturn domain.CleanText(wire.ErrText(err), domain.MaxFragmentBytes)\n}\n",
+        "func systemErrText(err error) string {\n\treturn wire.ErrText(err)\n}\n")],
+        "证书与代理的理由行是对手方文本：净化并截到 256 字节。")
+
+    _add("S4-T11", MAIN_AGENT, "S4 传输与状态", "连不上代理时不点名代理", [(
+        JUDGE, "\t\tif wire.ViaProxy(a.transportErr) {\n\t\t\twhere = \"连接代理失败\"\n\t\t}\n", "\t\tif false {\n\t\t\twhere = \"连接代理失败\"\n\t\t}\n")],
+        "只写「连接被拒」分不清是代理环境变量、基址还是上游。")
+
+    _add("S4-T12", MAIN_AGENT, "S4 传输与状态", "Retry-After 取最后一条头值", [(
+        WIRE, "\traw := trimSpaceTab(values[0])\n", "\traw := trimSpaceTab(values[len(values)-1])\n")],
+        "只看第一条头值。")
+
+    _add("S4-T13", MAIN_AGENT, "S4 传输与状态", "Retry-After 不去首尾空白", [(
+        WIRE, "\treturn strings.Trim(s, \" \\t\")\n", "\treturn s\n")],
+        "HTTP/2 不替客户端修剪头值。")
+
+    _add("S4-T14", MAIN_AGENT, "S4 传输与状态", "前导零的整数秒（007）被当成无法识别", [(
+        WIRE, "\tif isDigits(raw) {\n", "\tif isDigits(raw) && !(len(raw) > 1 && raw[0] == '0') {\n")],
+        "007 当 7 秒。")
+
+    _add("S4-T15", MAIN_AGENT, "S4 传输与状态", "溢出的整数秒被当成无法识别（按退避等待）", [(
+        WIRE, "\t\tif err != nil {\n\t\t\tout.Kind, out.Asked = RetryAfterTooLong, -1\n\t\t\treturn out\n\t\t}\n",
+        "\t\tif err != nil {\n\t\t\treturn out\n\t\t}\n")],
+        "溢出值按超过 60 秒处理，不重试。")
+
+    _add("S4-T16", MAIN_AGENT, "S4 传输与状态", "日期形态不认", [
+        (WIRE, "\t\tcase \"GMT\", \"UTC\":\n\t\t\treturn true\n", "\t\tcase \"GMT\", \"UTC\":\n\t\t\treturn false\n"),
+        (WIRE, "\t_, err := time.Parse(time.ANSIC, raw)\n\treturn err == nil\n}\n", "\t_, err := time.Parse(time.ANSIC, raw)\n\treturn false && err == nil\n}\n")],
+        "整数秒与 HTTP 日期两种形态都认。")
+
+    _add("S4-T17", MAIN_AGENT, "S4 传输与状态", "证书错误按值类型识别（永远不命中）", [(
+        JUDGE, "\tvar cve *tls.CertificateVerificationError\n\treturn errors.As(err, &cve)\n",
+        "\tvar cve tls.CertificateVerificationError\n\treturn errors.As(err, &cve)\n")],
+        "裁 5：必须用指针类型。")
+
+    _add("S4-T18", MAIN_AGENT, "S4 传输与状态", "日期的时区偏移不为零也采纳", [(
+        WIRE, "\tif _, off := t.Zone(); err != nil || off != 0 {\n\t\treturn out\n\t}\n", "\tif err != nil {\n\t\treturn out\n\t}\n")],
+        "解析后再要求偏移为零。")
+
+    _add("S4-T19", MAIN_AGENT, "S4 传输与状态", "过去的日期不按 0", [(
+        WIRE, "\tif d <= 0 {\n\t\tout.Kind = RetryAfterDate\n\t\treturn out\n\t}\n", "\tif d == 0 {\n\t\tout.Kind = RetryAfterDate\n\t\treturn out\n\t}\n")],
+        "过去的日期按 0（退避）。")
+
+    _add("S4-T20", MAIN_AGENT, "S4 传输与状态", "Retry-After 的头值按逗号切分", [(
+        WIRE, "\traw := trimSpaceTab(values[0])\n", "\traw := trimSpaceTab(strings.Split(values[0], \",\")[0])\n")],
+        "不按逗号切分：日期形态自带逗号。")
+
+    _add("S4-T21", MAIN_AGENT, "S4 传输与状态", "Retry-After 的采用上限差一（恰 60 秒被拒）", [(
+        WIRE, "\tif asked > max {\n", "\tif asked >= max {\n")],
+        "恰 60 采用、61 失败。")
+
+    _add("S4-T22", MAIN_AGENT, "S4 传输与状态", "重试前的等待不看剩余节流间隔", [(
+        WIRE, "\tif throttleRemaining > w {\n\t\tw = throttleRemaining\n\t}\n", "\tif false {\n\t\tw = throttleRemaining\n\t}\n")],
+        "三者取最大值。")
+
+    _add("S4-T23", MAIN_AGENT, "S4 传输与状态", "重试前的等待不看退避", [(
+        WIRE, "\tw := backoff\n\tif retryAfter > w {\n\t\tw = retryAfter\n\t}\n", "\tw := time.Duration(0)\n\tif retryAfter > w {\n\t\tw = retryAfter\n\t}\n")],
+        "退避、Retry-After、剩余节流取最大值。")
+
+    _add("S4-T24", MAIN_AGENT, "S4 传输与状态", "重试前的等待取相加而不是最大值", [(
+        WIRE, "\tif retryAfter > w {\n\t\tw = retryAfter\n\t}\n", "\tw += retryAfter\n\tif false {\n\t\tw = retryAfter\n\t}\n")],
+        "过长的等待同样不对：429 加 Retry-After: 5 应睡 5 秒，不是 6 秒。")
+
+    _add("S4-T25", MAIN_AGENT, "S4 传输与状态", "Retry-After 超过 60 秒仍重试", [(
+        JUDGE, "\tif !retryableStatus(a.status) || a.retryAfter(lim).Kind == wire.RetryAfterTooLong {\n", "\tif !retryableStatus(a.status) {\n")],
+        "超过上限时不重试，恰 1 次尝试。")
+
+    _add("S4-T26", MAIN_AGENT, "S4 传输与状态", "5xx 上不看 Retry-After", [(
+        JUDGE, "\t\treturn retrying(d, a.retryAfter(lim))\n\t}\n\tif a.readErr != nil {\n", "\t\treturn retrying(d, wire.RetryAfter{})\n\t}\n\tif a.readErr != nil {\n")],
+        "v4.1 C1：会被重试的响应都看 Retry-After。")
+
+    _add("S4-T27", MAIN_AGENT, "S4 传输与状态", "业务码 50011 上不看 Retry-After", [(
+        JUDGE, "\t\treturn retrying(draft, ra)\n", "\t\treturn retrying(draft, wire.RetryAfter{})\n")],
+        "同上。")
+
+    _add("S4-T28", MAIN_AGENT, "S4 传输与状态", "业务码 50011 上过长的 Retry-After 仍重试", [(
+        JUDGE, "\t\tif ra.Kind == wire.RetryAfterTooLong {\n\t\t\tdraft.detail += \"，\" + tooLongNote(ra, lim)\n", "\t\tif false {\n\t\t\tdraft.detail += \"，\" + tooLongNote(ra, lim)\n")],
+        "超过上限时不重试。")
+
+    _add("S4-T29", MAIN_AGENT, "S4 传输与状态", "429 与 5xx 的原因码对调", [
+        (JUDGE, "\t\td.reason, d.category, d.detail = domain.ReasonUpstreamRateLimited, catRateLimited, \"收到 HTTP 429\"\n",
+         "\t\td.reason, d.category, d.detail = domain.ReasonUpstreamHTTP, \"上游返回 HTTP 429\", \"收到 HTTP 429\"\n"),
+        (JUDGE, "\td := &faultDraft{kind: domain.FaultUpstream, reason: domain.ReasonUpstreamHTTP,\n\t\tcategory: fmt.Sprintf(\"上游返回 HTTP %d\", a.status), location: a.loc()}",
+         "\td := &faultDraft{kind: domain.FaultUpstream, reason: domain.ReasonUpstreamRateLimited,\n\t\tcategory: fmt.Sprintf(\"上游返回 HTTP %d\", a.status), location: a.loc()}")],
+        "429 是 upstream_rate_limited，5xx 是 upstream_http。")
+
+    _add("S4-T30", MAIN_AGENT, "S4 传输与状态", "跟随重定向", [(
+        WCLIENT, "\t\tCheckRedirect: func(*http.Request, []*http.Request) error {\n\t\t\treturn http.ErrUseLastResponse\n\t\t},\n", "")],
+        "3xx 原样交给调用方；金丝雀 0 次。")
+
+    _add("S4-T31", MAIN_AGENT, "S4 传输与状态", "证书校验错误被重试（即使还没成功握手过）", [(
+        JUDGE, "\t\t\treturn failing(d)\n\t\t}\n\t\t// 连不上代理时点名是代理", "\t\t\treturn retrying(d, wire.RetryAfter{})\n\t\t}\n\t\t// 连不上代理时点名是代理")],
+        "裁 5 细化：还没成功握手过的证书错误不重试。")
+
+    _add("S4-T32", MAIN_AGENT, "S4 传输与状态", "日期形态的等待向下取整", [(
+        WIRE, "\tsecs := uint64(d / time.Second)\n\tif d%time.Second != 0 {\n\t\tsecs++\n\t}\n", "\tsecs := uint64(d / time.Second)\n\tif false {\n\t\tsecs++\n\t}\n")],
+        "向上取整到秒（C2：30.25 睡 31）。经桩的差值恒为整秒，线上接口下是等价变异，只有纯函数用例能杀死。")
+
+    _add("S4-T33", MAIN_AGENT, "S4 传输与状态", "连接复用（去掉 DisableKeepAlives）", [(
+        WCLIENT, "\tt.DisableKeepAlives = true\n", "")],
+        "标准库会在复用连接上悄悄重发，不经过节流、计数与存证；HTTP/1.1 与 HTTP/2 都有「新建连接数等于尝试数」的断言。")
+
+    _add("S4-T34", MAIN_AGENT, "S4 传输与状态", "透明解压（去掉 DisableCompression）", [(
+        WCLIENT, "\tt.DisableCompression = true\n", "")],
+        "证据里保存的就是线上的字节；桩核对 Accept-Encoding: identity。")
+
+    _add("S4-T35", MAIN_AGENT, "S4 传输与状态", "响应头块的上限被去掉", [(
+        WCLIENT, "\tt.MaxResponseHeaderBytes = MaxHeaderBytes\n", "")],
+        "70 KiB 的响应头应被拒收。")
+
+    _add("S4-T36", MAIN_AGENT, "S4 传输与状态", "注入的根证书不生效", [(
+        WCLIENT, "\t\tt.TLSClientConfig = &tls.Config{RootCAs: roots}\n", "\t\t_ = roots\n")],
+        "测试经根证书池信任桩的证书；不生效时所有下载都是证书错误。")
+
+    _add("S4-T37", MAIN_AGENT, "S4 传输与状态", "非 GMT 的时区被采纳", [(
+        WIRE, "\t\tcase \"GMT\", \"UTC\":\n\t\t\treturn true\n", "\t\tdefault:\n\t\t\treturn true\n")],
+        "C19：RFC850 带别的缩写时标准库按机器时区给出不同的偏移。")
+
+    _add("S4-T38", MAIN_AGENT, "S4 传输与状态", "日期没有 Date 头时按 0 秒采用", [(
+        WIRE, "\tif !hasDate || date.IsZero() {\n\t\tout.Kind = RetryAfterDateNoHeader\n\t\treturn out\n\t}\n",
+        "\tif !hasDate || date.IsZero() {\n\t\tout.Kind = RetryAfterDate\n\t\treturn out\n\t}\n")],
+        "C3：没有可比的 Date 头时按退避等待，消息写「缺少可比的 Date 头」。（RECORD 里 T38 的原名是「日期退回按注入时钟折算」，"
+        "实现里没有那条路径——折算只用同一响应的 Date 头——所以换成这条相邻的变异。）")
+
+    _add("S4-T39", TEST, "S4 传输与状态", "读正文没报错而自己的预算已耗尽时不按超时处理", [(
+        CLIENT, "\t// v4.2 冻结的顺序是上限在前：读到了「上限加一字节」就由上限判定，不看预算。\n\tif rerr == nil && ctx.Err() != nil && int64(len(body)) <= a.limit {\n\t\trerr = ctx.Err()\n\t}\n", "")],
+        "标准库在超时后先发 TLS 关闭通知再关连接；对端若在这之间送来了结尾，只看读的错误值会把一次超时当成「正文已收齐」。")
+
+    # ============================ O 组：证据、位置与消息 ============================
+
+    _add("S4-O1", MAIN_AGENT, "S4 证据与消息", "证据先写 meta 再写正文", [
+        (EVID, "\tif len(body) > 0 {\n\t\tif err := r.write(BodyName(seq), body); err != nil {\n\t\t\treturn err\n\t\t}\n\t}\n\traw, err := encodeMeta(meta)\n",
+         "\traw, err := encodeMeta(meta)\n"),
+        (EVID, "\tif err := r.write(MetaName(seq), raw); err != nil {\n\t\treturn err\n\t}\n\tr.next = seq + 1\n",
+         "\tif err := r.write(MetaName(seq), raw); err != nil {\n\t\treturn err\n\t}\n\tif len(body) > 0 {\n\t\tif err := r.write(BodyName(seq), body); err != nil {\n\t\t\treturn err\n\t\t}\n\t}\n\tr.next = seq + 1\n")],
+        "meta 是这次记录的收尾标记，必须最后写；写正文失败时目录里不该有 meta。")
+
+    _add("S4-O2", MAIN_AGENT, "S4 证据与消息", "没有响应头也点名 .body", [(
+        MSGS, "\tif !a.gotHeaders || len(a.body) == 0 {\n\t\treturn \"记录见 \" + dir + wire.MetaName(a.seq)\n\t}\n",
+        "\tif false {\n\t\treturn \"记录见 \" + dir + wire.MetaName(a.seq)\n\t}\n")],
+        "E6：没有响应时点名 .meta.json。")
+
+    _add("S4-O3", MAIN_AGENT, "S4 证据与消息", "meta 的序号写成页序号", [(
+        CLIENT, "Sequence: a.seq, Page: a.page, Attempt: inPage,", "Sequence: a.page, Page: a.page, Attempt: inPage,")],
+        "文件序号等于尝试序号，从 1 起、连续。")
+
+    _add("S4-O4", MAIN_AGENT, "S4 证据与消息", "不完整的正文也写「原文见」", [(
+        MSGS, "\treturn \"已收到的部分见 \" + dir + wire.BodyName(a.seq)\n", "\treturn \"原文见 \" + dir + wire.BodyName(a.seq)\n")],
+        "C13：不完整写「已收到的部分见」。")
+
+    _add("S4-O5", MAIN_AGENT, "S4 证据与消息", "完整的正文也写「已收到的部分见」", [(
+        MSGS, "\tif a.readErr == nil && !a.readTimeout && int64(len(a.body)) <= a.limit {\n\t\treturn \"原文见 \" + dir + wire.BodyName(a.seq)\n\t}\n",
+        "\tif a.readErr == nil && !a.readTimeout && int64(len(a.body)) <= a.limit {\n\t\treturn \"已收到的部分见 \" + dir + wire.BodyName(a.seq)\n\t}\n")],
+        "完整写「原文见」。")
+
+    _add("S4-O6", MAIN_AGENT, "S4 证据与消息", "有正文也只点名 meta", [(
+        MSGS, "\tif !a.gotHeaders || len(a.body) == 0 {\n\t\treturn \"记录见 \" + dir + wire.MetaName(a.seq)\n\t}\n",
+        "\tif true {\n\t\treturn \"记录见 \" + dir + wire.MetaName(a.seq)\n\t}\n")],
+        "读到过字节点名 .body。")
+
+    _add("S4-O7", MAIN_AGENT, "S4 证据与消息", "stderr 的第 1 行与 failure.json 的 message 不同", [(
+        FETCH, "\te.lines = []string{\"quay fetch: \" + line1, line2, line3}\n",
+        "\te.lines = []string{\"quay fetch: \" + domain.ClipText(line1, 120), line2, line3}\n")],
+        "两者逐字相同。")
+
+    _add("S4-O8", MAIN_AGENT, "S4 证据与消息", "failure.json 的 exit_code 写错", [(
+        FETCH, "domain.FailureJSON(fault, \"fetch\", dataset.SourceOKXRest, domain.ExitCodeOf(err))",
+        "domain.FailureJSON(fault, \"fetch\", dataset.SourceOKXRest, 3)")],
+        "exit_code 等于进程退出码：数据类是 2、本地类是 4。")
+
+    _add("S4-O9", MAIN_AGENT, "S4 证据与消息", "failure.json 的 command 写错", [(
+        FETCH, "domain.FailureJSON(fault, \"fetch\", dataset.SourceOKXRest, domain.ExitCodeOf(err))",
+        "domain.FailureJSON(fault, \"quay\", dataset.SourceOKXRest, domain.ExitCodeOf(err))")],
+        "command 是 fetch。")
+
+    STATS = "stats := fmt.Sprintf(\"raw/ 共 %d 次请求、%d 字节，已取得 %d 根\", f.res.Attempts, f.rec.Bytes(), len(f.res.Bars))"
+    _add("S4-O10", MAIN_AGENT, "S4 证据与消息", "第 2 行的请求数写成 meta 的份数", [(
+        FETCH, STATS, STATS.replace("f.res.Attempts, f.rec.Bytes()", "f.rec.Next()-1, f.rec.Bytes()"))],
+        "N 是尝试次数；存证中断那次没有 meta，但有请求。")
+
+    _add("S4-O11", MAIN_AGENT, "S4 证据与消息", "第 2 行的字节数不含 meta", [(
+        FETCH, STATS, STATS.replace("f.rec.Bytes()", "f.res.BodyBytes"))],
+        "X 是 raw/ 的合计大小（含 meta）。")
+
+    _add("S4-O12", MAIN_AGENT, "S4 证据与消息", "第 2 行的根数写成请求数", [(
+        FETCH, STATS, STATS.replace("len(f.res.Bars))", "f.res.Attempts)"))],
+        "M 是已取得的根数。")
+
+    _add("S4-O13", MAIN_AGENT, "S4 证据与消息", "存证中断时第 2 行仍用标准句", [(
+        FETCH, "\tcase evidenceFailed:\n\t\t// 存证中断：raw/ 里只有已经写完的证据，不能说「原始证据已保留」。\n",
+        "\tcase false:\n\t\t// 存证中断：raw/ 里只有已经写完的证据，不能说「原始证据已保留」。\n")],
+        "与第 1 行「保存原始证据 … 失败」矛盾（产品席）。")
+
+    _add("S4-O14", MAIN_AGENT, "S4 证据与消息", "发布阶段失败后不删 bars.csv", [(
+        FETCH, "\tif f.publishing {\n\t\tswitch rmErr := f.in.fs.Remove(filepath.Join(f.in.out, \"bars.csv\")); {\n",
+        "\tif false {\n\t\tswitch rmErr := f.in.fs.Remove(filepath.Join(f.in.out, \"bars.csv\")); {\n")],
+        "没有成功清单的目录不该留着看似可用的数据。")
+
+    _add("S4-O15", MAIN_AGENT, "S4 证据与消息", "删除 bars.csv 失败时仍写「已删除」", [(
+        FETCH, "\t\t\tnotes = append(notes, \"删除 bars.csv 失败: \"+errText(rmErr)+\"，该目录没有可用的数据集\")\n",
+        "\t\t\tnotes = append(notes, \"已删除 bars.csv\")\n")],
+        "C12：删除失败如实说明。")
+
+    _add("S4-O16", MAIN_AGENT, "S4 证据与消息", "raw/ 建不出来时第 2 行不说「只有 failure.json」", [(
+        FETCH, "\t\t\tline2 = \"已保留输出目录 \" + f.in.out + \"（只有 failure.json；尚未发出请求）\"\n",
+        "\t\t\tline2 = \"已保留输出目录 \" + f.in.out\n")],
+        "C10 的字面。")
+
+    _add("S4-O17", MAIN_AGENT, "S4 证据与消息", "用法类的退出码写成 4", [(
+        FAULT, "\tcase FaultUsage, FaultInput:\n\t\treturn 2\n", "\tcase FaultInput:\n\t\treturn 2\n")],
+        "用法错误退 2。")
+
+    _add("S4-O18", MAIN_AGENT, "S4 证据与消息", "上游类的退出码写成 2", [(
+        FAULT, "\tcase FaultUpstream:\n\t\treturn 3\n", "\tcase FaultUpstream:\n\t\treturn 2\n")],
+        "上游错误退 3。")
+
+    _add("S4-O19", MAIN_AGENT, "S4 证据与消息", "内部错误也写 failure.json", [(
+        FETCH, "\tif fault.Kind != domain.FaultInternal && domain.IsFailureReason(fault.Reason) {\n",
+        "\tif domain.IsFailureReason(fault.Reason) {\n")],
+        "E7：内部错误没有 failure.json。")
+
+    _add("S4-O20", MAIN_AGENT, "S4 证据与消息", "清单外的原因码也写 failure.json", [(
+        FETCH, "\tif fault.Kind != domain.FaultInternal && domain.IsFailureReason(fault.Reason) {\n",
+        "\tif fault.Kind != domain.FaultInternal {\n")],
+        "清单外的码在收尾时已换成内部错误；这一条守住判定本身。")
+
+    _add("S4-O21", MAIN_AGENT, "S4 证据与消息", "收尾不把非 Fault 的错误规范成 Fault（类型断言崩溃的回归）", [(
+        FETCH, "\tcase !errors.As(err, &fault):\n\t\terr = domain.NewFault(domain.FaultInternal, domain.ReasonEngineInvariant, \"\", \"%s%s\", internalPrefix,",
+        "\tcase false:\n\t\terr = domain.NewFault(domain.FaultInternal, domain.ReasonEngineInvariant, \"\", \"%s%s\", internalPrefix,")],
+        "开发席：非 Fault 的错误到了收尾会空指针崩溃。")
+
+    _add("S4-O22", MAIN_AGENT, "S4 证据与消息", "类别之后不写请求区间", [(
+        MSGS, "\thead := dr.category + \"（区间 \" + utcSecond(d.in.FromMS) + \" 至 \" + utcSecond(d.in.ToMS) + \"）: \"\n",
+        "\thead := dr.category + \": \"\n")],
+        "C11：区间统一写在第 1 行的类别之后。")
+
+    _add("S4-O23", MAIN_AGENT, "S4 证据与消息", "explained 按列表顺序取第一个找到的标记", [(
+        FETCH, "\t\tif i := strings.Index(message, mark); i >= 0 && i < cut {\n\t\t\tcut = i\n\t\t}\n",
+        "\t\tif i := strings.Index(message, mark); i >= 0 {\n\t\t\treturn message[:i]\n\t\t}\n")],
+        "开发席：要取最靠前的位置，否则对手方在理由行里伪造标记能把第 3 行带偏。")
+
+    _add("S4-O24", MAIN_AGENT, "S4 证据与消息", "位置一律写成最后一次尝试（丢掉行级与毫秒位置）", [(
+        MSGS, "\tlocation := dr.location\n\tif location == \"\" && d.last != nil {\n\t\tlocation = d.last.loc()\n\t}\n",
+        "\tlocation := d.last.loc()\n")],
+        "行级是 request n row k，数据级是开盘毫秒。")
+
+    _add("S4-O25", MAIN_AGENT, "S4 证据与消息", "位置写成页序号", [
+        (MSGS, "\twhere := fmt.Sprintf(\"第 %d 次请求\", d.last.seq)\n", "\twhere := fmt.Sprintf(\"第 %d 次请求\", d.last.page)\n"),
+        (JUDGE, "func (a *attempt) loc() string { return fmt.Sprintf(\"request %d\", a.seq) }", "func (a *attempt) loc() string { return fmt.Sprintf(\"request %d\", a.page) }")],
+        "测试席裁 1：同一页重试后返回空页时，请求序号大于页序号。")
+
+    _add("S4-O26", MAIN_AGENT, "S4 证据与消息", "重试说明不写等待时长", [(
+        MSGS, "\ts := fmt.Sprintf(\"此前已重试 %d 次（等待 %s）\", t.retries, strings.Join(waits, \"、\"))\n",
+        "\ts := fmt.Sprintf(\"此前已重试 %d 次\", t.retries)\n\t_ = waits\n")],
+        "E3：等待写注入时钟记录的实际睡眠。")
+
+    _add("S4-O27", MAIN_AGENT, "S4 证据与消息", "重试说明的次数少一", [(
+        MSGS, "fmt.Sprintf(\"此前已重试 %d 次（等待 %s）\", t.retries, strings.Join(waits, \"、\"))",
+        "fmt.Sprintf(\"此前已重试 %d 次（等待 %s）\", t.retries-1, strings.Join(waits, \"、\"))")],
+        "已重试 <a-1> 次。")
+
+    _add("S4-O28", MAIN_AGENT, "S4 证据与消息", "最后一次属于不重试的类时不写「这一次不再重试」", [(
+        MSGS, "\tif t.finalNoRetry {\n\t\ts += \"，这一次不再重试\"\n\t}\n", "\tif false {\n\t\ts += \"，这一次不再重试\"\n\t}\n")],
+        "产品席第 8 条的裁定。")
+
+    _add("S4-O29", MAIN_AGENT, "S4 证据与消息", "「仍是」的条件不看整页是否同一个 5xx", [(
+        CLIENT, "\t\t\t\tif len(trail.statuses) == trail.retries+1 && trail.sameStatus() {\n\t\t\t\t\tdec.draft.detail = fmt.Sprintf(\"仍是 HTTP %d\", a.status) + rest",
+        "\t\t\t\tif trail.sameStatus() {\n\t\t\t\t\tdec.draft.detail = fmt.Sprintf(\"仍是 HTTP %d\", a.status) + rest")],
+        "超时、502、截断、502 应写「最后一次为 502」（v4 第二节点名的序列）。")
+
+    _add("S4-O30", MAIN_AGENT, "S4 证据与消息", "sameStatus 恒为真", [(
+        MSGS, "\t\tif s != t.statuses[0] {\n\t\t\treturn false\n\t\t}\n", "\t\tif false {\n\t\t\treturn false\n\t\t}\n")],
+        "500、502、503、504 应写「最后一次为 504」。")
+
+    _add("S4-O31", MAIN_AGENT, "S4 证据与消息", "按次数触发的预算消息不说上限与「第 N+1 次没有发出」", [(
+        CLIENT, "detail: fmt.Sprintf(\"已发出 %d 次尝试，达到单次下载的尝试次数上限，第 %d 次没有发出\", d.attempts, d.attempts+1)}",
+        "detail: fmt.Sprintf(\"已发出 %d 次尝试\", d.attempts)}")],
+        "v4.2 C5 与产品席第二轮的阻塞 2。")
+
+    _add("S4-O32", MAIN_AGENT, "S4 证据与消息", "上游片段排在证据指向之前", [(
+        MSGS, "\tparts = append(parts, d.evidencePointer(dr))\n\tif dr.fragment != \"\" {\n\t\tparts = append(parts, dr.fragment)\n\t}\n",
+        "\tif dr.fragment != \"\" {\n\t\tparts = append(parts, dr.fragment)\n\t}\n\tparts = append(parts, d.evidencePointer(dr))\n")],
+        "C13：证据指向排在说明之后、上游片段之前；兜底截断只截尾部。")
+
+    _add("S4-O33", MAIN_AGENT, "S4 证据与消息", "证据里的错误说明不净化", [(
+        CLIENT, "\t\tmeta.Error = domain.CleanText(wire.TransportText(err), domain.MaxFragmentBytes)\n",
+        "\t\tmeta.Error = wire.TransportText(err)\n")],
+        "meta 是证据文件，对手方文本同样要净化。")
+
+    _add("S4-O34", MAIN_AGENT, "S4 证据与消息", "耗尽时取了第一次尝试的位置", [(
+        CLIENT, "\td.last = a\n\treq, err := http.NewRequest(http.MethodGet, meta.URL, nil)\n",
+        "\tif d.last == nil {\n\t\td.last = a\n\t}\n\treq, err := http.NewRequest(http.MethodGet, meta.URL, nil)\n")],
+        "C19：重试耗尽时取最后一次尝试的类别与位置。")
+
+    # ============================ U 组：用法校验与基址 ============================
+
+    _add("S4-U1", MAIN_AGENT, "S4 用法与基址", "31 天的范围上限改成严格小于", [(
+        LIMITS, "\treturn toMS-fromMS <= l.MaxRange.Milliseconds()\n", "\treturn toMS-fromMS < l.MaxRange.Milliseconds()\n")],
+        "恰 31 天允许；命令层用「恰 31 天加空首页」钉住（校验通过并发出请求）。")
+
+    _add("S4-U2", MAIN_AGENT, "S4 用法与基址", "--to 等于当前时刻被拒", [(
+        FETCH, "\tif now := in.clock.Now(); in.toMS > now.UnixMilli() {\n", "\tif now := in.clock.Now(); in.toMS >= now.UnixMilli() {\n")],
+        "等于允许。")
+
+    _add("S4-U3", MAIN_AGENT, "S4 用法与基址", "--from 等于 1970 被拒", [(
+        FETCH, "\tif in.fromMS < 0 {\n", "\tif in.fromMS <= 0 {\n")],
+        "不早于 1970-01-01T00:00:00Z（含）。")
+
+    _add("S4-U4", MAIN_AGENT, "S4 用法与基址", "时长不写小时", [(
+        FETCH, "\tif hours > 0 {\n\t\tparts = append(parts, fmt.Sprintf(\"%d 小时\", hours))\n", "\tif false && hours > 0 {\n\t\tparts = append(parts, fmt.Sprintf(\"%d 小时\", hours))\n")],
+        "「31 天 1 小时」「1 小时 30 分钟」。")
+
+    _add("S4-U5", MAIN_AGENT, "S4 用法与基址", "okx 用 http 被接受", [(
+        URL, "\tif scheme == \"http\" {\n\t\treturn nil, rejectURL(echoOther, n, \"--source okx 要求 https，请改为 %s\", correctedHostport(name+\":\"+port))\n\t}\n\tif scheme != \"https\" {",
+        "\tif scheme != \"https\" && scheme != \"http\" {")],
+        "裁 8：okx 只收 HTTPS。")
+
+    _add("S4-U6", MAIN_AGENT, "S4 用法与基址", "用户信息被接受", [(
+        URL, "\tif hostpart, has := userinfoPart(raw); has {\n", "\tif hostpart, has := userinfoPart(raw); false && has {\n")],
+        "E16：不得带用户名或密码。")
+
+    _add("S4-U7", MAIN_AGENT, "S4 用法与基址", "端口越界被接受", [(
+        URL, "\tif hasPort && (port == \"\" || !plainPort(port)) {\n\t\t// 空端口、端口 0、越界的端口、带前导零或加号的端口：修正值与回显都去掉端口。\n",
+        "\tif false {\n\t\t// 空端口、端口 0、越界的端口、带前导零或加号的端口：修正值与回显都去掉端口。\n")],
+        "端口须在 1 至 65535 之间（C20：0、65535、65536 等）。")
+
+    _add("S4-U8", MAIN_AGENT, "S4 用法与基址", "带路径被接受", [(
+        URL, "\tcase \"路径\":\n\t\treturn nil, baseURLFault(\"--base-url 无效：只能有协议与主机（可带端口），不得带路径；路径由 quay 追加，请改为 %s\", corrected)\n",
+        "\tcase \"路径\":\n\t\t_ = corrected\n")],
+        "路径由 quay 追加。")
+
+    _add("S4-U9", MAIN_AGENT, "S4 用法与基址", "带查询被接受", [(
+        URL, "\tcase \"查询\":\n\t\treturn nil, baseURLFault(\"--base-url 无效：只能有协议与主机（可带端口），不得带查询；请改为 %s\", corrected)\n",
+        "\tcase \"查询\":\n\t\t_ = corrected\n")],
+        "查询里常带令牌。")
+
+    _add("S4-U10", MAIN_AGENT, "S4 用法与基址", "带片段被接受", [(
+        URL, "\tcase \"片段\":\n\t\treturn nil, baseURLFault(\"--base-url 无效：只能有协议与主机（可带端口），不得带片段；请改为 %s\", corrected)\n",
+        "\tcase \"片段\":\n\t\t_ = corrected\n")],
+        "末尾单独的问号、片段都拒。")
+
+    _add("S4-U11", MAIN_AGENT, "S4 用法与基址", "漏了双斜杠的写法（https:host）被接受", [
+        (URL, "\ti := strings.Index(raw, \"://\")\n\tif i < 0 || !plainScheme(raw[:i]) {\n", "\ti := strings.Index(raw, \":\")\n\tif i < 0 || !plainScheme(raw[:i]) {\n"),
+        (URL, "\tscheme, authority = strings.ToLower(raw[:i]), raw[i+3:]\n", "\tscheme, authority = strings.ToLower(raw[:i]), raw[i+1:]\n")],
+        "不得是 opaque 形式。")
+
+    _add("S4-U12", MAIN_AGENT, "S4 用法与基址", "空端口被接受", [(
+        URL, "\tif hasPort && (port == \"\" || !plainPort(port)) {\n", "\tif hasPort && port != \"\" && !plainPort(port) {\n")],
+        "C20：https://host: 拒（url.Parse 会放过）。")
+
+    _add("S4-U13", MAIN_AGENT, "S4 用法与基址", "端口带前导零被接受", [(
+        URL, "\tif !isDigits(p) || (len(p) > 1 && p[0] == '0') {\n\t\treturn false\n\t}\n", "\tif !isDigits(p) {\n\t\treturn false\n\t}\n")],
+        "C20：:0443 拒。")
+
+    _add("S4-U14", MAIN_AGENT, "S4 用法与基址", "默认基址写错", [(
+        URL, "\tDefaultBaseURL = \"https://openapi.okx.com\"\n", "\tDefaultBaseURL = \"https://www.okx.com\"\n")],
+        "P01：省略 --base-url 时的默认值用字面值钉住。")
+
+    _add("S4-U15", MAIN_AGENT, "S4 用法与基址", "主机字符集门被去掉", [(
+        URL, "\t\tcase c == '.' || c == '-' || c == '_' || c == ':' || c == '[' || c == ']':\n\t\tdefault:\n\t\t\treturn false\n",
+        "\t\tcase c >= 0x20:\n\t\tdefault:\n\t\t\treturn false\n")],
+        "安全席：含 U+202E 的主机、带控制字符的主机都拒，且不回显。")
+
+    _add("S4-U16", MAIN_AGENT, "S4 用法与基址", "回显不看主机字符集", [(
+        URL, "\tif _, host, ok := strings.Cut(echo, \"://\"); ok && plainHostText(host) {", "\tif _, host, ok := strings.Cut(echo, \"://\"); ok {")],
+        "回显只留校验过的协议、主机与端口。")
+
+    _add("S4-U17", MAIN_AGENT, "S4 用法与基址", "协议段的合法性检查被去掉", [(
+        URL, "\tfor i := 0; i < len(s); i++ {\n\t\tc := s[i]\n\t\tswitch {\n\t\tcase c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z':\n\t\tcase i > 0 && (c >= '0' && c <= '9' || c == '+' || c == '-' || c == '.'):\n",
+        "\tfor i := 0; i < 0; i++ {\n\t\tc := s[i]\n\t\tswitch {\n\t\tcase c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z':\n\t\tcase i > 0 && (c >= '0' && c <= '9' || c == '+' || c == '-' || c == '.'):\n")],
+        "安全席：user:s3cret@https://host 把凭据写在协议的位置，不得回显。")
+
+    _add("S4-U18", MAIN_AGENT, "S4 用法与基址", "主机段的长度上限被去掉", [(
+        URL, "\tcase len(authority) > 300:\n", "\tcase len(authority) > 300000:\n")],
+        "7 万字符的主机名：拒，且 stderr 不超过 1 KiB。")
+
+    _add("S4-U19", MAIN_AGENT, "S4 用法与基址", "用户信息里有斜杠的写法不被识别", [(
+        URL, "\tif slashyUserinfo(raw) {\n\t\treturn \"\", true\n\t}\n", "\tif false {\n\t\treturn \"\", true\n\t}\n")],
+        "https://user:pa//ss@host：@ 之前是用户信息，只拒、不回显、不给主机段。")
+
+    _add("S4-U20", MAIN_AGENT, "S4 用法与基址", "端口不合法时仍整段回显（端口位置可能是口令）", [(
+        URL, "\tif portOK && hasPort && port != \"\" && plainPort(port) {\n\t\techoOther = echoHost\n\t}\n",
+        "\tif true {\n\t\techoOther = echoHost\n\t}\n")],
+        "安全席：https://user:s3cret//host 的口令落在端口位置，只回显主机。")
+
+    _add("S4-U21", MAIN_AGENT, "S4 用法与基址", "修正值的出口自检被去掉", [(
+        URL, "\tif host != \"\" && len(host) <= 253 && plainHostText(host) {\n", "\tif host != \"\" {\n")],
+        "开发席：方括号不成对、超长主机的修正值自己都不被接受；性质用例「请改为 X 的 X 必须被接受」。")
+
+    _add("S4-U22", MAIN_AGENT, "S4 用法与基址", "okx 接受 --instrument", [(
+        MAIN, "\t\tif wasSet(fs, \"instrument\") {\n\t\t\treturn fail(\"okx 源固定拉取 BTC-USDT，不接受 --instrument\")\n\t\t}\n", "")],
+        "v4 第十节。")
+
+    _add("S4-U23", MAIN_AGENT, "S4 用法与基址", "--from 等于 --to 被接受", [(
+        MAIN, "\t\tif !fromT.Before(toT) {\n\t\t\treturn fail(\"--from 须早于 --to\")\n\t\t}\n", "")],
+        "--from 须早于 --to。")
+
+    # ============================ G 组：守卫与依赖方向 ============================
+
+    _add("S4-G1", MAIN_AGENT, "S4 守卫与依赖", "非测试代码经别名导入调用 time.Now", [
+        (EVID, "\t\"net\"\n\t\"path/filepath\"\n\t\"time\"\n", "\t\"net\"\n\t\"path/filepath\"\n\t\"time\"\n\ttm \"time\"\n"),
+        (EVID, "func ErrText(err error) string {\n\tif err == nil {\n\t\treturn \"\"\n\t}\n",
+         "func ErrText(err error) string {\n\tif tm.Now().IsZero() {\n\t\treturn \"\"\n\t}\n")],
+        "AST 守卫：真实时钟只许在 internal/clock/real.go；别名导入同样拦下。")
+
+    _add("S4-G2", MAIN_AGENT, "S4 守卫与依赖", "非测试代码点导入", [
+        (FAULT, "import (\n\t\"errors\"\n\t\"fmt\"\n)\n", "import (\n\t\"errors\"\n\t. \"fmt\"\n)\n"),
+        (FAULT, "\treturn &Fault{Kind: kind, Reason: reason, Location: location, Message: fmt.Sprintf(format, a...)}\n",
+         "\treturn &Fault{Kind: kind, Reason: reason, Location: location, Message: Sprintf(format, a...)}\n")],
+        "AST 守卫：点导入后直接写 Now() 就拦不住。")
+
+    _add("S4-G3", MAIN_AGENT, "S4 守卫与依赖", "非测试代码出现浮点字面量", [(
+        LIMITS, "\t\tRequestTimeout: 10 * time.Second,\n", "\t\tRequestTimeout: 10.0 * time.Second,\n")],
+        "AST 守卫：全模块零浮点。")
+
+    _add("S4-G4", MAIN_AGENT, "S4 守卫与依赖", "InsecureSkipVerify 以选择子出现", [(
+        WCLIENT, "\t\tt.TLSClientConfig = &tls.Config{RootCAs: roots}\n",
+        "\t\tt.TLSClientConfig = &tls.Config{RootCAs: roots}\n\t\tt.TLSClientConfig.InsecureSkipVerify = true //nolint:staticcheck\n")],
+        "AST 守卫：非测试代码禁这个标识符。")
+
+    _add("S4-G5", MAIN_AGENT, "S4 守卫与依赖", "非测试代码调用 os.Getenv", [
+        (FETCH, "\t\"io/fs\"\n\t\"net/url\"\n", "\t\"io/fs\"\n\t\"net/url\"\n\t\"os\"\n"),
+        (FETCH, "func utcSecond(ms int64) string { return time.UnixMilli(ms).UTC().Format(\"2006-01-02T15:04:05Z\") }\n",
+         "func utcSecond(ms int64) string { _ = os.Getenv(\"QUAY_X\"); return time.UnixMilli(ms).UTC().Format(\"2006-01-02T15:04:05Z\") }\n")],
+        "AST 守卫：不出现读环境变量的调用。")
+
+    _add("S4-G6", MAIN_AGENT, "S4 守卫与依赖", "协议桩里调用 time.Now（白名单只放行 time.After）", [(
+        STUB, "\t\t\tcase <-time.After(3 * time.Second): // 兜底：超时失效时用例在 3 秒内失败，不会挂死\n",
+        "\t\t\tcase <-time.After(3 * time.Second): // 兜底：超时失效时用例在 3 秒内失败，不会挂死\n\t\t\t\t_ = time.Now()\n")],
+        "AST 守卫：internal/teststub/okx/okx.go 只豁免 After。")
+
+    _add("S4-G7", MAIN_AGENT, "S4 守卫与依赖", "低层包导入高层包（适配器导入 report）", [(
+        PAGE, "\t\"example.com/quay/internal/domain\"\n", "\t\"example.com/quay/internal/domain\"\n\t_ \"example.com/quay/internal/report\"\n")],
+        "依赖方向守卫：第 3 层不得导入第 5 层。")
+
+    _add("S4-G8", MAIN_AGENT, "S4 守卫与依赖", "协议桩里调用 time.Sleep（白名单只放行 time.After）", [(
+        STUB, "\t\t\tcase <-time.After(3 * time.Second): // 兜底：超时失效时用例在 3 秒内失败，不会挂死\n",
+        "\t\t\tcase <-time.After(3 * time.Second): // 兜底：超时失效时用例在 3 秒内失败，不会挂死\n\t\t\t\ttime.Sleep(0)\n")],
+        "AST 守卫：Sleep 只许在 internal/clock/real.go。")
+
+    _add("S4-G9", MAIN_AGENT, "S4 守卫与依赖", "真实时钟在 cmd/quay/ 之外被引用", [(
+        CLIENT, "func Download(in Input) (*Result, *domain.Fault) {\n\tif in.Base == nil",
+        "func Download(in Input) (*Result, *domain.Fault) {\n\t_ = clock.NewReal()\n\tif in.Base == nil")],
+        "C19：真实时钟的构造函数只许在 cmd/quay/ 引用。")
+
+    _add("S4-G10", MAIN_AGENT, "S4 守卫与依赖", "InsecureSkipVerify 以复合字面量的键出现", [(
+        WCLIENT, "\t\tt.TLSClientConfig = &tls.Config{RootCAs: roots}\n",
+        "\t\tt.TLSClientConfig = &tls.Config{RootCAs: roots, InsecureSkipVerify: true} //nolint:staticcheck\n")],
+        "C7：这时它是 Ident，不是选择子。")
+
+    # ============================ 13 个 S3 定义的修订（原串因 S4 的搬迁而失效） ============================
+
+    REVISIONS["S3"] = [
+        (REPORT_JSON, "import (\n\t\"encoding/json\"\n\t\"fmt\"\n\n\t\"example.com/quay/internal/dataset\"\n",
+         "import (\n\t\"bytes\"\n\t\"encoding/json\"\n\t\"fmt\"\n\n\t\"example.com/quay/internal/dataset\"\n"),
+        (REPORT_JSON, "func SummaryJSON(doc SummaryDoc) ([]byte, error) { return domain.EncodeJSON(doc) }\n",
+         L("\t_ = \"encoding/json\"",
+           "",
+           "func SummaryJSON(doc SummaryDoc) ([]byte, error) {",
+           "\traw, err := domain.EncodeJSON(doc)",
+           "\tif err != nil {",
+           "\t\treturn nil, err",
+           "\t}",
+           "\treturn bytes.Replace(raw, []byte(`\"initial_cash\": \"`+doc.InitialCash+`\"`), []byte(`\"initial_cash\": `+doc.InitialCash), 1), nil",
+           "}",
+           "")),
+    ]
+    REVISIONS["T10"] = [(FAIL, "\tif !IsFailureReason(f.Reason) {\n\t\treturn nil, fmt.Errorf(\"原因码 %q 不在 failure.json 的封闭清单内\", f.Reason)\n\t}\n", "")]
+    REVISIONS["TS-G1"] = [(OUTDIR, "func (OSFS) Stat(name string) (fs.FileInfo, error) { return os.Stat(name) }\n",
+                            "func (OSFS) Stat(name string) (fs.FileInfo, error) {\n\t_, _ = os.LookupEnv(\"PATH\")\n\treturn os.Stat(name)\n}")]
+    REVISIONS["TS-G2"] = [
+        (OUTDIR, "\t\"os\"\n\t\"path/filepath\"\n\n\t\"example.com/quay/internal/domain\"\n)", "\t\"os\"\n\t\"path/filepath\"\n\ttm \"time\"\n\n\t\"example.com/quay/internal/domain\"\n)"),
+        (OUTDIR, "func (OSFS) Stat(name string) (fs.FileInfo, error) { return os.Stat(name) }\n",
+         "func (OSFS) Stat(name string) (fs.FileInfo, error) {\n\t_ = tm.Now()\n\treturn os.Stat(name)\n}"),
+    ]
+    REVISIONS["TS-O1"] = [
+        (NAMES, "\tSuccessFiles = []string{\"run.json\", \"signals.csv\", \"orders.csv\", \"fills.csv\", \"equity.csv\", \"report.html\", \"summary.json\"}\n",
+         "\tSuccessFiles = []string{\"run.json\", \"signals.csv\", \"fills.csv\", \"orders.csv\", \"equity.csv\", \"report.html\", \"summary.json\"}\n"),
+        (NAMES, "\tFailureFiles = []string{\"run.json\", \"signals.csv\", \"orders.csv\", \"fills.csv\", \"equity.csv\", \"failure.json\", \"summary.json\"}\n",
+         "\tFailureFiles = []string{\"run.json\", \"signals.csv\", \"fills.csv\", \"orders.csv\", \"equity.csv\", \"failure.json\", \"summary.json\"}\n"),
+        ("internal/report/view.go", "\t\t{Name: \"orders.csv\", Data: OrdersCSV(in.Result.Orders)},\n\t\t{Name: \"fills.csv\", Data: FillsCSV(in.Result.Fills)},\n",
+         "\t\t{Name: \"fills.csv\", Data: OrdersCSV(in.Result.Orders)},\n\t\t{Name: \"orders.csv\", Data: FillsCSV(in.Result.Fills)},\n"),
+    ]
+    REVISIONS["W1"] = [
+        (OUTDIR, "func Publish(fs FS, dir string, files []File, last File) error {\n\tfor _, f := range files {\n",
+         "func Publish(fs FS, dir string, files []File, last File) error {\n\tif err := writeOne(fs, dir, last); err != nil {\n\t\treturn err\n\t}\n\tfor _, f := range files {\n"),
+        (OUTDIR, "\treturn writeOne(fs, dir, last)\n}\n", "\treturn nil\n}\n"),
+    ]
+    REVISIONS["W2"] = [(BACKTEST, "&plain{fmt.Errorf(\"%w\\n%s\", err, outdir.CleanupOnFailure(in.fs, in.out))}",
+                         "&plain{fmt.Errorf(\"%w\\n输出目录 %s 未清理\", err, in.out)}")]
+    REVISIONS["W3"] = [(OUTDIR, "\tif err := fs.RemoveAll(dir); err != nil {\n\t\treturn fmt.Sprintf(\"清理输出目录 %s 失败: %v，请手动删除\", dir, err)\n\t}\n",
+                         "\t_ = fs.RemoveAll(dir)\n")]
+    REVISIONS["W4"] = [(OUTDIR, "\tif err := fs.Mkdir(dir); err != nil {\n", "\tif err := fs.Mkdir(dir); err != nil && !errors.Is(err, os.ErrExist) {\n")]
+    REVISIONS["W5"] = [(BACKTEST, "\tif mkdirErr := outdir.CreateDir(in.fs, in.out); mkdirErr != nil {\n",
+                         "\tif mkdirErr := outdir.CreateDir(in.fs, in.out); mkdirErr != nil && mkdirErr.(*domain.Fault).Reason != \"out_exists\" {\n")]
+    REVISIONS["W6"] = [
+        (BACKTEST, "\tif err := outdir.CreateDir(in.fs, in.out); err != nil {\n\t\treturn \"\", &plain{err}\n\t}\n\tif err := outdir.Publish(in.fs, in.out, files, last); err != nil {\n",
+         "\tif err := outdir.Publish(in.fs, in.out, files, last); err != nil {\n"),
+        (BACKTEST, "\t// 全部计算成功后、建目录之前，把七个文件都在内存里渲染好：渲染错误不会留下半成品目录。\n",
+         "\tif err := outdir.CreateDir(in.fs, in.out); err != nil {\n\t\treturn \"\", &plain{err}\n\t}\n\t// 全部计算成功后、建目录之前，把七个文件都在内存里渲染好：渲染错误不会留下半成品目录。\n"),
+        (BACKTEST, "\t\t// 重放后的账本渲染不出失败输出：退回只有 stderr。\n\t\treturn err\n\t}\n\tif mkdirErr := outdir.CreateDir(in.fs, in.out); mkdirErr != nil {\n\t\t// 目录已被占用、父目录不存在或建目录失败：不写任何文件，预存目录不动。\n\t\treturn finish(\"失败详情未写出：\" + strings.ReplaceAll(mkdirErr.Error(), \"\\n\", \"；\"))\n\t}\n\tif perr := outdir.Publish(in.fs, in.out, files, last); perr != nil {\n",
+         "\t\t// 重放后的账本渲染不出失败输出：退回只有 stderr。\n\t\treturn err\n\t}\n\tif perr := outdir.Publish(in.fs, in.out, files, last); perr != nil {\n"),
+        (BACKTEST, "\tfiles, last, rerr := (report.Input{\n\t\tCommand: \"backtest\", RunMode: report.RunModeReplay,\n",
+         "\tif mkdirErr := outdir.CreateDir(in.fs, in.out); mkdirErr != nil {\n\t\t// 目录已被占用、父目录不存在或建目录失败：不写任何文件，预存目录不动。\n\t\treturn finish(\"失败详情未写出：\" + strings.ReplaceAll(mkdirErr.Error(), \"\\n\", \"；\"))\n\t}\n\tfiles, last, rerr := (report.Input{\n\t\tCommand: \"backtest\", RunMode: report.RunModeReplay,\n"),
+    ]
+    REVISIONS["X-rename-no-cleanup"] = [(OUTDIR, "\t\tos.Remove(tmp)\n\t\treturn err\n\t}\n\treturn nil\n}\n", "\t\treturn err\n\t}\n\treturn nil\n}\n")]
+    REVISIONS["X-tmpfail-no-cleanup"] = [(OUTDIR, "\t\tif fi, statErr := os.Lstat(tmp); statErr == nil && fi.Mode().IsRegular() {\n\t\t\tos.Remove(tmp)\n\t\t}\n", "")]
+
+    for mutation in MUTATIONS:
+        if mutation["id"] in REVISIONS:
+            mutation["edits"] = REVISIONS[mutation["id"]]
+
+
+_add_s4_mutations()
+GROUP_ORDER += [
+    "S4 下载循环",
+    "S4 正文与上限",
+    "S4 JSON 与行",
+    "S4 传输与状态",
+    "S4 证据与消息",
+    "S4 用法与基址",
+    "S4 守卫与依赖",
+]
 
 
 # ---- 输出顺序：先按 RECORD 的分组顺序，组内按编号里的数字自然排序 ----

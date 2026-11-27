@@ -1,21 +1,22 @@
-# quay S3 变异运行器（重建版）
+# quay 变异测试
 
-按 `RECORD.md` 的「变异验证（统一清单）」重建 S3 的 180 个变异定义与运行器。基准是本地 git 提交 `c494efd`（S3 的最终状态）。用途是在 `c494efd` 上重现 RECORD 记载的结果——179 个被杀死、`TS-T2` 存活、0 个无效——并让 S4-5 在同一套运行器上加 S4 的新变异。
+变异清单保留 S3 的 180 个编号，并加入 171 个带 `S4-` 前缀的编号。S3 的历史结果对应本地 Git 提交 `c494efd`，在该提交上有 179 个变异被杀死，`TS-T2` 存活。当前清单已随 S4 代码更新，S3 的历史重建命令和结果见下文。
 
 ## 目录内容
 
 | 路径 | 内容 |
 | --- | --- |
-| `mutations.py` | 180 个变异的可读清单：编号、提出方、主题、RECORD 的一句话说明、每处编辑（文件、原串、替换串）、取舍说明 |
+| `mutations.py` | 当前 351 个变异的编号、分组、原串和替换串 |
 | `run_all.py` | 运行器（Python 3，标准库） |
 | `all-results.tsv` | 在 `c494efd` 上跑全量的逐条结果，180 行 |
+| `all-results-s4.tsv` | S4 全量运行的结果路径，执行后生成 |
 | `src/` | `c494efd` 的导出副本，运行时由 `QUAY_MUT_SRC` 指向它 |
 | `logs/` | 每个变异那一次 `go test` 的输出，`<编号>.log`，只留头 24KB 与尾 8KB |
 | `SHA256SUMS` | 以上全部文件的 SHA-256（不含它自己），可用 `sha256sum -c SHA256SUMS` 核对 |
 
 `src/` 可以重新导出：`mkdir -p src && git -C /home/zxz/personal/quay archive c494efd | tar -x -C src`。
 
-## 怎么跑
+## S3 历史运行方式
 
 ```bash
 cd /tmp/quay-mutation-rebuild
@@ -33,13 +34,13 @@ python3 run_all.py --group 截断      # 只跑一个主题组，默认写 parti
 1. 在 `work/` 下建一份独立的源码副本（目录名带随机后缀），用完即删；除了这些副本，运行器不删除任何东西。
 2. 逐处校验原串在该文件里恰好出现一次并替换；改动的 `.go` 文件先 `gofmt -l` 检查、再 `gofmt -w`。当前 180 个定义的替换串本身都是 gofmt 的结果，这一步不会改动内容。
 3. `GOTOOLCHAIN=local go build ./...`，再 `go vet ./...`；任一失败记为 `invalid`。
-4. `GOTOOLCHAIN=local go test -count=1 ./...`；有用例失败记为 `killed`，并从输出里取 `--- FAIL: TestXxx` 与 `FAIL\t包名`；全部通过记为 `survived`。
+4. `GOTOOLCHAIN=local go test -count=1 ./...`。当前运行器能识别到失败用例时记为 `killed`，全部通过记为 `survived`，测试命令失败但无法定位到用例时记为 `error`。
 
 其他约定：
 
-- 并行度固定 4 路（`--jobs` 再大也会被压到 4）；`GOPROXY=off`、`GOSUMDB=off`、`GOTOOLCHAIN=local`，不访问外网。构建缓存用默认的 `~/.cache/go-build`。
+- 并行度上限为 4。Go 工具链和模块解析使用 `GOPROXY=off`、`GOSUMDB=off`、`GOTOOLCHAIN=local`。HTTP 测试的网络隔离见下文。
 - 全量运行前先在未变异的副本上跑一遍 build、vet、test，不全是 survived 就中止（`--no-baseline` 可跳过）。
-- 单个变异的 `go test` 超过 900 秒按进程组整组终止，记为 `timeout`。
+- Go 测试自身超时记为 `timeout`。运行器另设 900 秒上限，到期按进程组终止。
 - 原串找不到或不唯一、gofmt 报错时记为 `error`。这是定义有误，要改定义，不算 `invalid`。
 - `--only`、`--group` 的局部重跑默认写 `partial-results.tsv`，不会覆盖 `all-results.tsv`（RECORD 第 1151 行记过一次结果文件被局部重跑覆盖的事故）。局部重跑只更新选中编号的日志，日志首行带写入时间。
 
@@ -175,12 +176,37 @@ RECORD 只留下一句话说明，原始定义已丢失。下面这些条目说�
 
 `C2` = `QS-Q02`；`C4` = `QS-Q25`；`C12` = `QS-Q15`；`P1` = `QS-Q23`；`P2` = `QS-Q20`；`QS-Q12` = `TS-F1`；`QS-Q13` = `TS-F2`；`QS-Q21` = `TS-P9`；`QS-Q24` = `X-equity-axis-no-initial`；`QS-Q30` = `T5`；`QS-Q31` = `T4`；`QS-Q32` = `T3`；`QS-Q33` = `T1`；`QS-Q66` = `X-sparse-replay`。`C5` 是 `QS-Q08` 与 `QS-Q09` 两处合在一起。
 
-## 接入 S4
+## 运行 S4
 
-- 加新变异：在 `mutations.py` 末尾排序代码之前用 `_add(...)` 追加；新的主题组先加进 `GROUP_ORDER`。编号不能重复，运行器启动时会检查。
-- 换基准：`git archive <提交> | tar -x -C <新目录>`，把 `QUAY_MUT_SRC` 指过去，先跑 `--check`。
-- 源码改动后原串失效的定义会报 `error`，要按新代码改写。按主 Agent 的说明，S4 已迁走 `internal/report/fs.go`（W1、W3、W4、`X-rename-no-cleanup`、`X-tmpfail-no-cleanup`、`TS-G1`、`TS-G2` 的原串在这个文件里），并重写了 `ast_test.go`（O3、O4、O5、`TS-G1`、`TS-G2`、`X-expand-env`、`X-lookup-env` 靠它杀死）。
-- `all-results.tsv` 的耗时列每次都不同，文件字节不保证可复现；可复现的是每条的状态与杀死用例集合。
+下面的命令在项目根目录执行。源码快照包含当前工作区的实现、测试及夹具，运行器和逐条日志放在单独的目录。
+
+```bash
+set -eu
+quay_mutation_dir=$(mktemp -d /tmp/quay-mutation-s4.XXXXXX)
+mkdir "$quay_mutation_dir/src" "$quay_mutation_dir/runner"
+cp -a go.mod cmd internal testdata "$quay_mutation_dir/src/"
+if test -f go.sum; then cp -a go.sum "$quay_mutation_dir/src/"; fi
+cp -a tools/mutation/mutations.py tools/mutation/run_all.py "$quay_mutation_dir/runner/"
+quay_mutation_result="$PWD/tools/mutation/all-results-s4.tsv"
+
+python3 -B "$quay_mutation_dir/runner/run_all.py" --list
+python3 -B "$quay_mutation_dir/runner/run_all.py" --src "$quay_mutation_dir/src" --check-edits
+unshare -Urn --map-current-user sh -ec '
+    ip link set lo up
+    cd "$1/src"
+    export GOFLAGS=-buildvcs=false
+    export GOCACHE="$1/go-cache"
+    GOTOOLCHAIN=local go build ./...
+    GOTOOLCHAIN=local go vet ./...
+    GOTOOLCHAIN=local go test -count=1 ./...
+    python3 -B "$1/runner/run_all.py" --src "$1/src" --check --jobs 4
+    python3 -B "$1/runner/run_all.py" --src "$1/src" --jobs 4 --out "$2"
+' sh "$quay_mutation_dir" "$quay_mutation_result"
+```
+
+`--check-edits` 只校验原串，也可以直接指向项目根目录。`--check` 会构建、运行 vet，正式全量会再次检查未变异的基线。全量完成后逐条核对存活项，以及偶发、无法定位、超时或编译失败的条目，按相同源码快照和编号重跑确认。局部重跑产出单独的 TSV，避免覆盖全量结果。比较两次结果时核对状态和失败用例集合，耗时按每次实测记录。
+
+S4 搬迁导致 13 个 S3 定义的原串失效，当前清单已修订位置和原串并保留原编号。新增编号在 `_add_s4_mutations` 中登记。
 
 ## 重建过程
 

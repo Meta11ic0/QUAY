@@ -2,215 +2,32 @@ package okx
 
 import (
 	"encoding/json"
-	"fmt"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"sort"
-	"strconv"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
 	"example.com/quay/internal/clock"
 	"example.com/quay/internal/domain"
+	stub "example.com/quay/internal/teststub/okx"
 	"example.com/quay/internal/wire"
 )
 
-// ---- 忠实的交易所桩 ----
+// 协议桩在 internal/teststub/okx（命令层的测试也用它）。这里只放适配器测试自己的装备。
+type (
+	stubBar = stub.Bar
+	script  = stub.Script
+)
 
-// stubBar 是桩里的一根 K 线。
-type stubBar struct {
-	ms            int64
-	o, h, l, c, v string
-	confirm       string
-}
-
-// lit 是这根 K 线在响应里的字面量。volCcy、volCcyQuote 取 9 位小数，只要求是字符串。
-func (b stubBar) lit() string {
-	return fmt.Sprintf(`["%d","%s","%s","%s","%s","%s","1.000000001","2.000000002","%s"]`,
-		b.ms, b.o, b.h, b.l, b.c, b.v, b.confirm)
-}
-
-// series 生成 n 根升序的 K 线：每一列的值都随下标不同，任何两列对调都会报出来。
-func series(start int64, n int) []stubBar {
-	bars := make([]stubBar, n)
-	for i := range bars {
-		bars[i] = stubBar{ms: start + int64(i)*60000,
-			o: fmt.Sprintf("%d.%02d", 100+i, i), h: fmt.Sprintf("%d.%02d", 101+i, i+1),
-			l: fmt.Sprintf("%d.%02d", 99+i, i+2), c: fmt.Sprintf("%d.%02d", 100+i, i+3),
-			v: fmt.Sprintf("%d.%08d", i+1, i), confirm: "1"}
-	}
-	return bars
-}
-
-// script 是按全局请求序号写好的固定应答，只用于传输层的故障。零值的 status 当作 200。
-type script struct {
-	status   int
-	header   map[string]string
-	body     []byte
-	behavior string // ""、hang、hangBody、abort、shortBody
-	// noDate 去掉服务器自动加的 Date 头，用来造「日期形态而没有 Date 头」的情形。
-	noDate   bool
-	partial  []byte // hangBody、shortBody 用的前缀
-	declared int    // shortBody 声明的 Content-Length
-}
-
-// reqLog 是桩记下的一个请求：原始查询串、请求头里要在意的几项、假时钟读数、协议版本。
-type reqLog struct {
-	after, limit, encoding, cookie, auth string
-	at                                   time.Time
-	proto                                string
-}
-
-// exchange 是忠实的交易所：持有升序的全量数据，按 after 出页（严格更早、新的在前、至多一页），
-// 与请求序号无关；并自己核对每个请求，不符合契约的记进 bad 并回 400，让错误的请求无法蒙混通过。
-type exchange struct {
-	clock  *clock.Fake
-	bars   []stubBar
-	script map[int]script
-	// perm 是页内行的排列（下标），nil 为原序。
-	perm    []int
-	advance time.Duration
-
-	mu    sync.Mutex
-	reqs  []reqLog
-	bad   []string
-	hits  int
-	other int // 打到别的路径的次数（重定向的金丝雀）
-}
-
-func (s *exchange) page(after int64, limit int) []stubBar {
-	var out []stubBar
-	for i := len(s.bars) - 1; i >= 0 && len(out) < limit; i-- {
-		if s.bars[i].ms < after {
-			out = append(out, s.bars[i])
-		}
-	}
-	if s.perm != nil {
-		orig := append([]stubBar(nil), out...)
-		for i, p := range s.perm {
-			if i < len(out) {
-				out[i] = orig[p]
-			}
-		}
-	}
-	return out
-}
-
-func (s *exchange) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if r.URL.Path == "/canary" {
-		s.mu.Lock()
-		s.other++
-		s.mu.Unlock()
-		return
-	}
-	s.mu.Lock()
-	s.hits++
-	n := s.hits
-	at := s.clock.Now()
-	s.clock.Advance(s.advance)
-	log := reqLog{at: at, proto: r.Proto}
-	if r.Method != http.MethodGet || r.URL.Path != "/api/v5/market/history-candles" {
-		s.bad = append(s.bad, fmt.Sprintf("第 %d 个请求的方法或路径不对: %s %s", n, r.Method, r.URL.Path))
-	}
-	q := r.URL.Query()
-	if len(q) != 4 || q.Get("instId") != Instrument || q.Get("bar") != "1m" || !allDigits(q.Get("limit")) || !allDigits(q.Get("after")) {
-		s.bad = append(s.bad, fmt.Sprintf("第 %d 个请求的查询不对: %s", n, r.URL.RawQuery))
-	}
-	log.after, log.limit = q.Get("after"), q.Get("limit")
-	log.encoding, log.cookie, log.auth = r.Header.Get("Accept-Encoding"), r.Header.Get("Cookie"), r.Header.Get("Authorization")
-	if log.encoding != "identity" || log.cookie != "" || log.auth != "" {
-		s.bad = append(s.bad, fmt.Sprintf("第 %d 个请求的头不对: Accept-Encoding=%q Cookie=%q Authorization=%q", n, log.encoding, log.cookie, log.auth))
-	}
-	s.reqs = append(s.reqs, log)
-	sc, scripted := s.script[n]
-	s.mu.Unlock()
-
-	if scripted {
-		for k, v := range sc.header {
-			w.Header().Set(k, v)
-		}
-		if sc.noDate {
-			w.Header()["Date"] = nil
-		}
-		status := sc.status
-		if status == 0 {
-			status = http.StatusOK
-		}
-		switch sc.behavior {
-		case "hang":
-			select {
-			case <-r.Context().Done():
-			case <-time.After(3 * time.Second): // 兜底：超时失效时用例在 3 秒内失败，不会挂死
-			}
-			return
-		case "abort":
-			panic(http.ErrAbortHandler)
-		case "hangBody", "shortBody":
-			w.Header().Set("Content-Type", "application/json")
-			if sc.behavior == "shortBody" {
-				if sc.declared > 0 {
-					w.Header().Set("Content-Length", strconv.Itoa(sc.declared))
-				}
-				w.WriteHeader(status)
-				w.Write(sc.partial)
-				w.(http.Flusher).Flush()
-				panic(http.ErrAbortHandler)
-			}
-			w.WriteHeader(status)
-			w.Write(sc.partial)
-			w.(http.Flusher).Flush()
-			select {
-			case <-r.Context().Done():
-			case <-time.After(3 * time.Second):
-			}
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(status)
-		w.Write(sc.body)
-		return
-	}
-	rows := s.page(atoi(log.after), int(atoi(log.limit)))
-	lits := make([]string, len(rows))
-	for i, b := range rows {
-		lits[i] = b.lit()
-	}
-	w.Header().Set("Content-Type", "application/json")
-	fmt.Fprintf(w, `{"code":"0","msg":"","data":[%s]}`, strings.Join(lits, ","))
-}
-
-func (s *exchange) afters() []string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	out := make([]string, len(s.reqs))
-	for i, r := range s.reqs {
-		out[i] = r.after
-	}
-	return out
-}
-
-func (s *exchange) starts() []time.Time {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	out := make([]time.Time, len(s.reqs))
-	for i, r := range s.reqs {
-		out[i] = r.at
-	}
-	return out
-}
-
-func atoi(s string) int64 {
-	n, _ := strconv.ParseInt(s, 10, 64)
-	return n
-}
-
-// ---- 测试台 ----
-
-var baseTime = time.Date(2026, 11, 25, 22, 0, 0, 0, time.UTC)
+var (
+	series   = stub.Series
+	pageOf   = stub.PageOf
+	baseTime = time.Date(2026, 11, 25, 22, 0, 0, 0, time.UTC)
+)
 
 // memFS 记录写出的证据文件。
 type memFS struct {
@@ -236,7 +53,7 @@ func (m *memFS) RemoveAll(string) error { return nil }
 // rig 是一次下载的全部装备：TLS 桩、假时钟、记录证据的假文件系统、注入的限制值。
 type rig struct {
 	srv   *httptest.Server
-	ex    *exchange
+	ex    *stub.Server
 	clock *clock.Fake
 	fs    *memFS
 	lim   Limits
@@ -244,15 +61,18 @@ type rig struct {
 
 func newRig(t *testing.T, h2 bool, bars []stubBar, lim Limits) *rig {
 	t.Helper()
-	clock_ := clock.NewFake(baseTime)
-	ex := &exchange{clock: clock_, bars: bars, script: map[int]script{}}
+	fake := clock.NewFake(baseTime)
+	ex := stub.New(bars, fake)
 	srv := httptest.NewUnstartedServer(ex)
+	// TLS 交给桩：它能让之后的新连接换证书或拒绝握手。连接计数也交给桩。
+	srv.Config.ConnState = ex.ConnState
+	srv.TLS = ex.TLSConfig()
 	if h2 {
 		srv.EnableHTTP2 = true
 	}
 	srv.StartTLS()
 	t.Cleanup(srv.Close)
-	return &rig{srv: srv, ex: ex, clock: clock_, fs: &memFS{}, lim: lim}
+	return &rig{srv: srv, ex: ex, clock: fake, fs: &memFS{}, lim: lim}
 }
 
 func smallLimits() Limits {
@@ -271,7 +91,13 @@ func (r *rig) run(t *testing.T, fromMS, toMS int64) (*Result, *domain.Fault) {
 	pool := r.srv.Client().Transport.(*http.Transport).TLSClientConfig.RootCAs
 	in := Input{Base: base, FromMS: fromMS, ToMS: toMS, Limits: r.lim, Client: wire.NewClient(pool, r.lim.RequestTimeout),
 		Clock: r.clock, Evidence: wire.NewRecorder(r.fs, "/o/ds", r.clock), OutDir: "/o/ds"}
-	return Download(in)
+	res, fault := Download(in)
+	// 连接不复用：每次尝试新建一条连接。没有这一条，标准库在复用连接上的悄悄重发会让桩比调用方多 1 次，
+	// 桩里按新连接计数的故障脚本也会错位。
+	if res.Attempts != r.ex.Conns() {
+		t.Errorf("每次尝试应新建一条连接：尝试 %d 次、新建连接 %d 条", res.Attempts, r.ex.Conns())
+	}
+	return res, fault
 }
 
 // metas 读回全部证据的 meta，按序号排列。
@@ -286,7 +112,7 @@ func (r *rig) metas(t *testing.T) []wire.Meta {
 	sort.Strings(names)
 	out := make([]wire.Meta, len(names))
 	for i, name := range names {
-		if err := json.Unmarshal(r.fs.data[name], &out[i]); err != nil {
+		if err := jsonUnmarshal(r.fs.data[name], &out[i]); err != nil {
 			t.Fatalf("meta %s 不是合法 JSON: %v", name, err)
 		}
 	}
@@ -295,18 +121,9 @@ func (r *rig) metas(t *testing.T) []wire.Meta {
 
 func noBadRequests(t *testing.T, r *rig) {
 	t.Helper()
-	r.ex.mu.Lock()
-	defer r.ex.mu.Unlock()
-	if len(r.ex.bad) != 0 {
-		t.Errorf("桩收到的请求不符合契约:\n%s", strings.Join(r.ex.bad, "\n"))
+	if bad := r.ex.Bad(); len(bad) != 0 {
+		t.Errorf("桩收到的请求不符合契约:\n%s", strings.Join(bad, "\n"))
 	}
 }
 
-func allDigits(s string) bool {
-	for i := 0; i < len(s); i++ {
-		if s[i] < '0' || s[i] > '9' {
-			return false
-		}
-	}
-	return s != ""
-}
+func jsonUnmarshal(raw []byte, v any) error { return json.Unmarshal(raw, v) }

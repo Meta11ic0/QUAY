@@ -1,0 +1,1214 @@
+=== 429 耗尽
+quay fetch: 上游限流（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 4 次请求（第 1 页的第 4 次尝试）收到 HTTP 429；此前已重试 3 次（等待 1 秒、2 秒、4 秒）；原文见 <out>/raw/0004.body
+原始证据与失败详情已保留在 <out>（raw/ 共 4 次请求、2980 字节，已取得 0 根）
+请等待一分钟以上，再换新目录重试
+--- failure.json
+{
+  "schema_version": 1,
+  "command": "fetch",
+  "source": "okx-rest",
+  "exit_code": 3,
+  "location": "request 4",
+  "reason": "upstream_rate_limited",
+  "message": "上游限流（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 4 次请求（第 1 页的第 4 次尝试）收到 HTTP 429；此前已重试 3 次（等待 1 秒、2 秒、4 秒）；原文见 <out>/raw/0004.body"
+}
+=== 429 加 Retry-After 5 秒
+quay fetch: 上游限流（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 4 次请求（第 1 页的第 4 次尝试）收到 HTTP 429；此前已重试 3 次（等待 5 秒、5 秒、5 秒），其中第 1、2、3 次按 Retry-After 延长；原文见 <out>/raw/0004.body
+原始证据与失败详情已保留在 <out>（raw/ 共 4 次请求、2988 字节，已取得 0 根）
+请等待一分钟以上，再换新目录重试
+--- failure.json
+{
+  "schema_version": 1,
+  "command": "fetch",
+  "source": "okx-rest",
+  "exit_code": 3,
+  "location": "request 4",
+  "reason": "upstream_rate_limited",
+  "message": "上游限流（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 4 次请求（第 1 页的第 4 次尝试）收到 HTTP 429；此前已重试 3 次（等待 5 秒、5 秒、5 秒），其中第 1、2、3 次按 Retry-After 延长；原文见 <out>/raw/0004.body"
+}
+=== 429 加 Retry-After 日期
+quay fetch: 上游限流（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 4 次请求（第 1 页的第 4 次尝试）收到 HTTP 429；此前已重试 3 次（等待 30 秒、30 秒、30 秒），其中第 1、2、3 次按 Retry-After 延长；原文见 <out>/raw/0004.body
+原始证据与失败详情已保留在 <out>（raw/ 共 4 次请求、3100 字节，已取得 0 根）
+请等待一分钟以上，再换新目录重试
+--- failure.json
+{
+  "schema_version": 1,
+  "command": "fetch",
+  "source": "okx-rest",
+  "exit_code": 3,
+  "location": "request 4",
+  "reason": "upstream_rate_limited",
+  "message": "上游限流（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 4 次请求（第 1 页的第 4 次尝试）收到 HTTP 429；此前已重试 3 次（等待 30 秒、30 秒、30 秒），其中第 1、2、3 次按 Retry-After 延长；原文见 <out>/raw/0004.body"
+}
+=== 429 加 Retry-After 无法识别
+quay fetch: 上游限流（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 4 次请求（第 1 页的第 4 次尝试）收到 HTTP 429；此前已重试 3 次（等待 1 秒、2 秒、4 秒），Retry-After 无法识别，已按退避等待；原文见 <out>/raw/0004.body
+原始证据与失败详情已保留在 <out>（raw/ 共 4 次请求、2996 字节，已取得 0 根）
+请等待一分钟以上，再换新目录重试
+--- failure.json
+{
+  "schema_version": 1,
+  "command": "fetch",
+  "source": "okx-rest",
+  "exit_code": 3,
+  "location": "request 4",
+  "reason": "upstream_rate_limited",
+  "message": "上游限流（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 4 次请求（第 1 页的第 4 次尝试）收到 HTTP 429；此前已重试 3 次（等待 1 秒、2 秒、4 秒），Retry-After 无法识别，已按退避等待；原文见 <out>/raw/0004.body"
+}
+=== 429 加 Retry-After 日期缺 Date 头
+quay fetch: 上游限流（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 4 次请求（第 1 页的第 4 次尝试）收到 HTTP 429；此前已重试 3 次（等待 1 秒、2 秒、4 秒），Retry-After 的日期缺少可比的 Date 头，已按退避等待；原文见 <out>/raw/0004.body
+原始证据与失败详情已保留在 <out>（raw/ 共 4 次请求、2840 字节，已取得 0 根）
+请等待一分钟以上，再换新目录重试
+--- failure.json
+{
+  "schema_version": 1,
+  "command": "fetch",
+  "source": "okx-rest",
+  "exit_code": 3,
+  "location": "request 4",
+  "reason": "upstream_rate_limited",
+  "message": "上游限流（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 4 次请求（第 1 页的第 4 次尝试）收到 HTTP 429；此前已重试 3 次（等待 1 秒、2 秒、4 秒），Retry-After 的日期缺少可比的 Date 头，已按退避等待；原文见 <out>/raw/0004.body"
+}
+=== 429 加 Retry-After 超过 60 秒
+quay fetch: 上游限流（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 1 次请求收到 HTTP 429，Retry-After 要求等待 120 秒，超过 60 秒上限；不重试；原文见 <out>/raw/0001.body
+原始证据与失败详情已保留在 <out>（raw/ 共 1 次请求、749 字节，已取得 0 根）
+请至少等待 120 秒，再换新目录重试
+--- failure.json
+{
+  "schema_version": 1,
+  "command": "fetch",
+  "source": "okx-rest",
+  "exit_code": 3,
+  "location": "request 1",
+  "reason": "upstream_rate_limited",
+  "message": "上游限流（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 1 次请求收到 HTTP 429，Retry-After 要求等待 120 秒，超过 60 秒上限；不重试；原文见 <out>/raw/0001.body"
+}
+=== 429 加 Retry-After 日期超过 60 秒
+quay fetch: 上游限流（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 1 次请求收到 HTTP 429，Retry-After 要求等待 61 秒，超过 60 秒上限；不重试；原文见 <out>/raw/0001.body；Retry-After: "Wed, 25 Nov 2026 22:01:01 GMT"
+原始证据与失败详情已保留在 <out>（raw/ 共 1 次请求、775 字节，已取得 0 根）
+请至少等待 61 秒，再换新目录重试
+--- failure.json
+{
+  "schema_version": 1,
+  "command": "fetch",
+  "source": "okx-rest",
+  "exit_code": 3,
+  "location": "request 1",
+  "reason": "upstream_rate_limited",
+  "message": "上游限流（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 1 次请求收到 HTTP 429，Retry-After 要求等待 61 秒，超过 60 秒上限；不重试；原文见 <out>/raw/0001.body；Retry-After: \"Wed, 25 Nov 2026 22:01:01 GMT\""
+}
+=== 429 加 Retry-After 超出可表示范围
+quay fetch: 上游限流（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 1 次请求收到 HTTP 429，Retry-After 的值过大，quay 无法表示，也超过 60 秒上限；不重试；原文见 <out>/raw/0001.body；Retry-After: "9223372036854775808"
+原始证据与失败详情已保留在 <out>（raw/ 共 1 次请求、765 字节，已取得 0 根）
+请等待一分钟以上，再换新目录重试
+--- failure.json
+{
+  "schema_version": 1,
+  "command": "fetch",
+  "source": "okx-rest",
+  "exit_code": 3,
+  "location": "request 1",
+  "reason": "upstream_rate_limited",
+  "message": "上游限流（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 1 次请求收到 HTTP 429，Retry-After 的值过大，quay 无法表示，也超过 60 秒上限；不重试；原文见 <out>/raw/0001.body；Retry-After: \"9223372036854775808\""
+}
+=== 业务码 50011 耗尽
+quay fetch: 上游限流（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 4 次请求（第 1 页的第 4 次尝试）返回限流业务码；此前已重试 3 次（等待 1 秒、2 秒、4 秒）；原文见 <out>/raw/0004.body；code="50011" msg="System busy"
+原始证据与失败详情已保留在 <out>（raw/ 共 4 次请求、2956 字节，已取得 0 根）
+请等待一分钟以上，再换新目录重试
+--- failure.json
+{
+  "schema_version": 1,
+  "command": "fetch",
+  "source": "okx-rest",
+  "exit_code": 3,
+  "location": "request 4",
+  "reason": "upstream_rate_limited",
+  "message": "上游限流（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 4 次请求（第 1 页的第 4 次尝试）返回限流业务码；此前已重试 3 次（等待 1 秒、2 秒、4 秒）；原文见 <out>/raw/0004.body；code=\"50011\" msg=\"System busy\""
+}
+=== 业务码 50011 加 data 不是数组
+quay fetch: 上游限流（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 4 次请求（第 1 页的第 4 次尝试）返回限流业务码；此前已重试 3 次（等待 1 秒、2 秒、4 秒）；原文见 <out>/raw/0004.body；code="50011" msg="x"
+原始证据与失败详情已保留在 <out>（raw/ 共 4 次请求、2956 字节，已取得 0 根）
+请等待一分钟以上，再换新目录重试
+--- failure.json
+{
+  "schema_version": 1,
+  "command": "fetch",
+  "source": "okx-rest",
+  "exit_code": 3,
+  "location": "request 4",
+  "reason": "upstream_rate_limited",
+  "message": "上游限流（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 4 次请求（第 1 页的第 4 次尝试）返回限流业务码；此前已重试 3 次（等待 1 秒、2 秒、4 秒）；原文见 <out>/raw/0004.body；code=\"50011\" msg=\"x\""
+}
+=== 502 耗尽
+quay fetch: 上游返回 HTTP 502（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 4 次请求（第 1 页的第 4 次尝试）仍是 HTTP 502；此前已重试 3 次（等待 1 秒、2 秒、4 秒）；原文见 <out>/raw/0004.body
+原始证据与失败详情已保留在 <out>（raw/ 共 4 次请求、2880 字节，已取得 0 根）
+请稍后换新目录重试
+--- failure.json
+{
+  "schema_version": 1,
+  "command": "fetch",
+  "source": "okx-rest",
+  "exit_code": 3,
+  "location": "request 4",
+  "reason": "upstream_http",
+  "message": "上游返回 HTTP 502（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 4 次请求（第 1 页的第 4 次尝试）仍是 HTTP 502；此前已重试 3 次（等待 1 秒、2 秒、4 秒）；原文见 <out>/raw/0004.body"
+}
+=== 5xx 混合耗尽
+quay fetch: 上游返回 HTTP 504（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 4 次请求（第 1 页的第 4 次尝试）最后一次为 HTTP 504；此前已重试 3 次（等待 1 秒、2 秒、4 秒）；原文见 <out>/raw/0004.body
+原始证据与失败详情已保留在 <out>（raw/ 共 4 次请求、2812 字节，已取得 0 根）
+请稍后换新目录重试
+--- failure.json
+{
+  "schema_version": 1,
+  "command": "fetch",
+  "source": "okx-rest",
+  "exit_code": 3,
+  "location": "request 4",
+  "reason": "upstream_http",
+  "message": "上游返回 HTTP 504（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 4 次请求（第 1 页的第 4 次尝试）最后一次为 HTTP 504；此前已重试 3 次（等待 1 秒、2 秒、4 秒）；原文见 <out>/raw/0004.body"
+}
+=== 502 三次后 503 读正文超时
+quay fetch: 上游超时（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 4 次请求（第 1 页的第 4 次尝试）读正文时超出时间预算；此前已重试 3 次（等待 1 秒、2 秒、4 秒）；已收到的部分见 <out>/raw/0004.body
+原始证据与失败详情已保留在 <out>（raw/ 共 4 次请求、2861 字节，已取得 0 根）
+请检查网络、代理环境变量或 --base-url，可达后换新目录重试
+--- failure.json
+{
+  "schema_version": 1,
+  "command": "fetch",
+  "source": "okx-rest",
+  "exit_code": 3,
+  "location": "request 4",
+  "reason": "upstream_timeout",
+  "message": "上游超时（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 4 次请求（第 1 页的第 4 次尝试）读正文时超出时间预算；此前已重试 3 次（等待 1 秒、2 秒、4 秒）；已收到的部分见 <out>/raw/0004.body"
+}
+=== 502 之后 503 带过长的 Retry-After
+quay fetch: 上游返回 HTTP 503（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 2 次请求（第 1 页的第 2 次尝试）最后一次为 HTTP 503，Retry-After 要求等待 120 秒，超过 60 秒上限；此前已重试 1 次（等待 1 秒），这一次不再重试；原文见 <out>/raw/0002.body
+原始证据与失败详情已保留在 <out>（raw/ 共 2 次请求、1469 字节，已取得 0 根）
+请至少等待 120 秒，再换新目录重试
+--- failure.json
+{
+  "schema_version": 1,
+  "command": "fetch",
+  "source": "okx-rest",
+  "exit_code": 3,
+  "location": "request 2",
+  "reason": "upstream_http",
+  "message": "上游返回 HTTP 503（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 2 次请求（第 1 页的第 2 次尝试）最后一次为 HTTP 503，Retry-After 要求等待 120 秒，超过 60 秒上限；此前已重试 1 次（等待 1 秒），这一次不再重试；原文见 <out>/raw/0002.body"
+}
+=== 502 之后 503 的正文耗尽累计上限
+quay fetch: 上游分页超出上限（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 2 次请求（第 1 页的第 2 次尝试）正文的累计字节数达到单次下载上限 300 字节；此前已重试 1 次（等待 1 秒），这一次不再重试；已收到的部分见 <out>/raw/0002.body
+原始证据与失败详情已保留在 <out>（raw/ 共 2 次请求、1710 字节，已取得 0 根）
+请缩短时间范围后换新目录重试
+--- failure.json
+{
+  "schema_version": 1,
+  "command": "fetch",
+  "source": "okx-rest",
+  "exit_code": 3,
+  "location": "request 2",
+  "reason": "upstream_budget_exceeded",
+  "message": "上游分页超出上限（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 2 次请求（第 1 页的第 2 次尝试）正文的累计字节数达到单次下载上限 300 字节；此前已重试 1 次（等待 1 秒），这一次不再重试；已收到的部分见 <out>/raw/0002.body"
+}
+=== 混合序列耗尽
+quay fetch: 上游返回 HTTP 502（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 4 次请求（第 1 页的第 4 次尝试）最后一次为 HTTP 502；此前已重试 3 次（等待 1 秒、2 秒、4 秒）；原文见 <out>/raw/0004.body
+原始证据与失败详情已保留在 <out>（raw/ 共 4 次请求、2678 字节，已取得 0 根）
+请稍后换新目录重试
+--- failure.json
+{
+  "schema_version": 1,
+  "command": "fetch",
+  "source": "okx-rest",
+  "exit_code": 3,
+  "location": "request 4",
+  "reason": "upstream_http",
+  "message": "上游返回 HTTP 502（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 4 次请求（第 1 页的第 4 次尝试）最后一次为 HTTP 502；此前已重试 3 次（等待 1 秒、2 秒、4 秒）；原文见 <out>/raw/0004.body"
+}
+=== 503 加 Retry-After 7 秒
+quay fetch: 上游返回 HTTP 503（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 4 次请求（第 1 页的第 4 次尝试）仍是 HTTP 503；此前已重试 3 次（等待 7 秒、7 秒、7 秒），其中第 1、2、3 次按 Retry-After 延长；原文见 <out>/raw/0004.body
+原始证据与失败详情已保留在 <out>（raw/ 共 4 次请求、2988 字节，已取得 0 根）
+请稍后换新目录重试
+--- failure.json
+{
+  "schema_version": 1,
+  "command": "fetch",
+  "source": "okx-rest",
+  "exit_code": 3,
+  "location": "request 4",
+  "reason": "upstream_http",
+  "message": "上游返回 HTTP 503（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 4 次请求（第 1 页的第 4 次尝试）仍是 HTTP 503；此前已重试 3 次（等待 7 秒、7 秒、7 秒），其中第 1、2、3 次按 Retry-After 延长；原文见 <out>/raw/0004.body"
+}
+=== 503 加 Retry-After 超过 60 秒
+quay fetch: 上游返回 HTTP 503（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 1 次请求返回 HTTP 503，Retry-After 要求等待 120 秒，超过 60 秒上限；不重试；原文见 <out>/raw/0001.body
+原始证据与失败详情已保留在 <out>（raw/ 共 1 次请求、749 字节，已取得 0 根）
+请至少等待 120 秒，再换新目录重试
+--- failure.json
+{
+  "schema_version": 1,
+  "command": "fetch",
+  "source": "okx-rest",
+  "exit_code": 3,
+  "location": "request 1",
+  "reason": "upstream_http",
+  "message": "上游返回 HTTP 503（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 1 次请求返回 HTTP 503，Retry-After 要求等待 120 秒，超过 60 秒上限；不重试；原文见 <out>/raw/0001.body"
+}
+=== 400
+quay fetch: 上游返回 HTTP 400（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 1 次请求返回 HTTP 400；不重试；原文见 <out>/raw/0001.body
+原始证据与失败详情已保留在 <out>（raw/ 共 1 次请求、703 字节，已取得 0 根）
+请核对 --base-url，并对照 raw/ 里的响应确认原因
+--- failure.json
+{
+  "schema_version": 1,
+  "command": "fetch",
+  "source": "okx-rest",
+  "exit_code": 3,
+  "location": "request 1",
+  "reason": "upstream_http",
+  "message": "上游返回 HTTP 400（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 1 次请求返回 HTTP 400；不重试；原文见 <out>/raw/0001.body"
+}
+=== 403
+quay fetch: 上游返回 HTTP 403（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 1 次请求返回 HTTP 403；不重试；原文见 <out>/raw/0001.body
+原始证据与失败详情已保留在 <out>（raw/ 共 1 次请求、703 字节，已取得 0 根）
+请核对 --base-url，并对照 raw/ 里的响应确认原因
+--- failure.json
+{
+  "schema_version": 1,
+  "command": "fetch",
+  "source": "okx-rest",
+  "exit_code": 3,
+  "location": "request 1",
+  "reason": "upstream_http",
+  "message": "上游返回 HTTP 403（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 1 次请求返回 HTTP 403；不重试；原文见 <out>/raw/0001.body"
+}
+=== 404
+quay fetch: 上游返回 HTTP 404（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 1 次请求返回 HTTP 404；不重试；原文见 <out>/raw/0001.body
+原始证据与失败详情已保留在 <out>（raw/ 共 1 次请求、703 字节，已取得 0 根）
+请核对 --base-url，并对照 raw/ 里的响应确认原因
+--- failure.json
+{
+  "schema_version": 1,
+  "command": "fetch",
+  "source": "okx-rest",
+  "exit_code": 3,
+  "location": "request 1",
+  "reason": "upstream_http",
+  "message": "上游返回 HTTP 404（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 1 次请求返回 HTTP 404；不重试；原文见 <out>/raw/0001.body"
+}
+=== 204
+quay fetch: 上游返回 HTTP 204（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 1 次请求返回 HTTP 204；不重试；记录见 <out>/raw/0001.meta.json
+原始证据与失败详情已保留在 <out>（raw/ 共 1 次请求、654 字节，已取得 0 根）
+请核对 --base-url，并对照 raw/ 里的响应确认原因
+--- failure.json
+{
+  "schema_version": 1,
+  "command": "fetch",
+  "source": "okx-rest",
+  "exit_code": 3,
+  "location": "request 1",
+  "reason": "upstream_http",
+  "message": "上游返回 HTTP 204（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 1 次请求返回 HTTP 204；不重试；记录见 <out>/raw/0001.meta.json"
+}
+=== 301 重定向
+quay fetch: 上游返回重定向 HTTP 301（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 1 次请求返回重定向，quay 不跟随重定向；不重试；原文见 <out>/raw/0001.body；Location: <stub>/canary
+原始证据与失败详情已保留在 <out>（raw/ 共 1 次请求、773 字节，已取得 0 根）
+请把 --base-url 改为该 Location 的协议与主机后换新目录重试
+--- failure.json
+{
+  "schema_version": 1,
+  "command": "fetch",
+  "source": "okx-rest",
+  "exit_code": 3,
+  "location": "request 1",
+  "reason": "upstream_http",
+  "message": "上游返回重定向 HTTP 301（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 1 次请求返回重定向，quay 不跟随重定向；不重试；原文见 <out>/raw/0001.body；Location: <stub>/canary"
+}
+=== 业务错误
+quay fetch: OKX 返回业务错误（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 1 次请求返回的业务码不是 "0"；不重试；原文见 <out>/raw/0001.body；code="51001" msg="instrument does not exist"
+原始证据与失败详情已保留在 <out>（raw/ 共 1 次请求、753 字节，已取得 0 根）
+请换新目录重试；持续出现可连同 raw/ 目录反馈，并核对 --base-url 指向 OKX 通用生产端点
+--- failure.json
+{
+  "schema_version": 1,
+  "command": "fetch",
+  "source": "okx-rest",
+  "exit_code": 3,
+  "location": "request 1",
+  "reason": "upstream_business",
+  "message": "OKX 返回业务错误（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 1 次请求返回的业务码不是 \"0\"；不重试；原文见 <out>/raw/0001.body；code=\"51001\" msg=\"instrument does not exist\""
+}
+=== 超时耗尽
+quay fetch: 上游超时（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 4 次请求（第 1 页的第 4 次尝试）在 250 毫秒内未收到完整响应；此前已重试 3 次（等待 1 秒、2 秒、4 秒）；记录见 <out>/raw/0004.meta.json
+原始证据与失败详情已保留在 <out>（raw/ 共 4 次请求、1924 字节，已取得 0 根）
+请检查网络、代理环境变量或 --base-url，可达后换新目录重试
+--- failure.json
+{
+  "schema_version": 1,
+  "command": "fetch",
+  "source": "okx-rest",
+  "exit_code": 3,
+  "location": "request 4",
+  "reason": "upstream_timeout",
+  "message": "上游超时（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 4 次请求（第 1 页的第 4 次尝试）在 250 毫秒内未收到完整响应；此前已重试 3 次（等待 1 秒、2 秒、4 秒）；记录见 <out>/raw/0004.meta.json"
+}
+=== 读正文超时耗尽
+quay fetch: 上游超时（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 4 次请求（第 1 页的第 4 次尝试）读正文时超出时间预算；此前已重试 3 次（等待 1 秒、2 秒、4 秒）；已收到的部分见 <out>/raw/0004.body
+原始证据与失败详情已保留在 <out>（raw/ 共 4 次请求、2804 字节，已取得 0 根）
+请检查网络、代理环境变量或 --base-url，可达后换新目录重试
+--- failure.json
+{
+  "schema_version": 1,
+  "command": "fetch",
+  "source": "okx-rest",
+  "exit_code": 3,
+  "location": "request 4",
+  "reason": "upstream_timeout",
+  "message": "上游超时（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 4 次请求（第 1 页的第 4 次尝试）读正文时超出时间预算；此前已重试 3 次（等待 1 秒、2 秒、4 秒）；已收到的部分见 <out>/raw/0004.body"
+}
+=== 断连耗尽
+quay fetch: 上游网络错误（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 4 次请求（第 1 页的第 4 次尝试）在拿到响应头之前失败；此前已重试 3 次（等待 1 秒、2 秒、4 秒）；记录见 <out>/raw/0004.meta.json；stream error: stream ID 1; INTERNAL_ERROR; received from peer
+原始证据与失败详情已保留在 <out>（raw/ 共 4 次请求、2068 字节，已取得 0 根）
+请检查网络、代理环境变量或 --base-url，可达后换新目录重试
+--- failure.json
+{
+  "schema_version": 1,
+  "command": "fetch",
+  "source": "okx-rest",
+  "exit_code": 3,
+  "location": "request 4",
+  "reason": "upstream_network",
+  "message": "上游网络错误（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 4 次请求（第 1 页的第 4 次尝试）在拿到响应头之前失败；此前已重试 3 次（等待 1 秒、2 秒、4 秒）；记录见 <out>/raw/0004.meta.json；stream error: stream ID 1; INTERNAL_ERROR; received from peer"
+}
+=== 证书校验失败
+quay fetch: 上游网络错误（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 1 次请求的 TLS 证书校验失败；不重试；记录见 <out>/raw/0001.meta.json；x509: certificate signed by unknown authority
+原始证据与失败详情已保留在 <out>（raw/ 共 1 次请求、501 字节，已取得 0 根）
+请核对 --base-url、系统根证书与系统时钟，修正后换新目录重试；若本地没有问题，稍后换新目录重试
+--- failure.json
+{
+  "schema_version": 1,
+  "command": "fetch",
+  "source": "okx-rest",
+  "exit_code": 3,
+  "location": "request 1",
+  "reason": "upstream_network",
+  "message": "上游网络错误（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 1 次请求的 TLS 证书校验失败；不重试；记录见 <out>/raw/0001.meta.json；x509: certificate signed by unknown authority"
+}
+=== 证书校验失败·此前握手成功过
+quay fetch: 上游网络错误（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:06:00Z）: 第 5 次请求（第 2 页的第 4 次尝试）的 TLS 证书校验失败（本次运行里此前已成功握手过）；此前已重试 3 次（等待 1 秒、2 秒、4 秒）；记录见 <out>/raw/0005.meta.json；x509: certificate signed by unknown authority
+原始证据与失败详情已保留在 <out>（raw/ 共 5 次请求、3026 字节，已取得 3 根）
+请稍后换新目录重试；持续出现可检查系统时钟与系统根证书，或连同 raw/ 目录反馈
+--- failure.json
+{
+  "schema_version": 1,
+  "command": "fetch",
+  "source": "okx-rest",
+  "exit_code": 3,
+  "location": "request 5",
+  "reason": "upstream_network",
+  "message": "上游网络错误（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:06:00Z）: 第 5 次请求（第 2 页的第 4 次尝试）的 TLS 证书校验失败（本次运行里此前已成功握手过）；此前已重试 3 次（等待 1 秒、2 秒、4 秒）；记录见 <out>/raw/0005.meta.json；x509: certificate signed by unknown authority"
+}
+=== 传输层截断耗尽
+quay fetch: 上游正文不完整（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 4 次请求（第 1 页的第 4 次尝试）的正文传输中断，已收到 24 字节；此前已重试 3 次（等待 1 秒、2 秒、4 秒）；已收到的部分见 <out>/raw/0004.body
+原始证据与失败详情已保留在 <out>（raw/ 共 4 次请求、3164 字节，已取得 0 根）
+请换新目录重试；仍出现可连同 raw/ 目录反馈
+--- failure.json
+{
+  "schema_version": 1,
+  "command": "fetch",
+  "source": "okx-rest",
+  "exit_code": 3,
+  "location": "request 4",
+  "reason": "upstream_body_truncated",
+  "message": "上游正文不完整（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 4 次请求（第 1 页的第 4 次尝试）的正文传输中断，已收到 24 字节；此前已重试 3 次（等待 1 秒、2 秒、4 秒）；已收到的部分见 <out>/raw/0004.body"
+}
+=== JSON 层截断
+quay fetch: 上游正文不完整（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 1 次请求的正文已收齐（24 字节），但 JSON 在值的中途结束；不重试；原文见 <out>/raw/0001.body
+原始证据与失败详情已保留在 <out>（raw/ 共 1 次请求、727 字节，已取得 0 根）
+请换新目录重试；仍出现可连同 raw/ 目录反馈
+--- failure.json
+{
+  "schema_version": 1,
+  "command": "fetch",
+  "source": "okx-rest",
+  "exit_code": 3,
+  "location": "request 1",
+  "reason": "upstream_body_truncated",
+  "message": "上游正文不完整（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 1 次请求的正文已收齐（24 字节），但 JSON 在值的中途结束；不重试；原文见 <out>/raw/0001.body"
+}
+=== 空正文
+quay fetch: 上游响应无法解析（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 1 次请求的正文不是合法的响应信封（正文为空或只有空白，不是 JSON）；不重试；记录见 <out>/raw/0001.meta.json
+原始证据与失败详情已保留在 <out>（raw/ 共 1 次请求、701 字节，已取得 0 根）
+请核对 --base-url，并检查是否有改写响应的代理；之后换新目录重试，仍出现可连同 raw/ 目录反馈
+--- failure.json
+{
+  "schema_version": 1,
+  "command": "fetch",
+  "source": "okx-rest",
+  "exit_code": 3,
+  "location": "request 1",
+  "reason": "upstream_bad_response",
+  "message": "上游响应无法解析（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 1 次请求的正文不是合法的响应信封（正文为空或只有空白，不是 JSON）；不重试；记录见 <out>/raw/0001.meta.json"
+}
+=== 纯空白
+quay fetch: 上游响应无法解析（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 1 次请求的正文不是合法的响应信封（正文为空或只有空白，不是 JSON）；不重试；原文见 <out>/raw/0001.body
+原始证据与失败详情已保留在 <out>（raw/ 共 1 次请求、705 字节，已取得 0 根）
+请核对 --base-url，并检查是否有改写响应的代理；之后换新目录重试，仍出现可连同 raw/ 目录反馈
+--- failure.json
+{
+  "schema_version": 1,
+  "command": "fetch",
+  "source": "okx-rest",
+  "exit_code": 3,
+  "location": "request 1",
+  "reason": "upstream_bad_response",
+  "message": "上游响应无法解析（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 1 次请求的正文不是合法的响应信封（正文为空或只有空白，不是 JSON）；不重试；原文见 <out>/raw/0001.body"
+}
+=== 不是 JSON
+quay fetch: 上游响应无法解析（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 1 次请求的正文不是合法的响应信封（不是 JSON）；不重试；原文见 <out>/raw/0001.body
+原始证据与失败详情已保留在 <out>（raw/ 共 1 次请求、720 字节，已取得 0 根）
+请核对 --base-url，并检查是否有改写响应的代理；之后换新目录重试，仍出现可连同 raw/ 目录反馈
+--- failure.json
+{
+  "schema_version": 1,
+  "command": "fetch",
+  "source": "okx-rest",
+  "exit_code": 3,
+  "location": "request 1",
+  "reason": "upstream_bad_response",
+  "message": "上游响应无法解析（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 1 次请求的正文不是合法的响应信封（不是 JSON）；不重试；原文见 <out>/raw/0001.body"
+}
+=== 带 BOM
+quay fetch: 上游响应无法解析（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 1 次请求的正文不是合法的响应信封（带 BOM）；不重试；原文见 <out>/raw/0001.body
+原始证据与失败详情已保留在 <out>（raw/ 共 1 次请求、1032 字节，已取得 0 根）
+请核对 --base-url，并检查是否有改写响应的代理；之后换新目录重试，仍出现可连同 raw/ 目录反馈
+--- failure.json
+{
+  "schema_version": 1,
+  "command": "fetch",
+  "source": "okx-rest",
+  "exit_code": 3,
+  "location": "request 1",
+  "reason": "upstream_bad_response",
+  "message": "上游响应无法解析（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 1 次请求的正文不是合法的响应信封（带 BOM）；不重试；原文见 <out>/raw/0001.body"
+}
+=== JSON 之后还有内容
+quay fetch: 上游响应无法解析（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 1 次请求的正文不是合法的响应信封（JSON 之后还有内容）；不重试；原文见 <out>/raw/0001.body
+原始证据与失败详情已保留在 <out>（raw/ 共 1 次请求、1030 字节，已取得 0 根）
+请核对 --base-url，并检查是否有改写响应的代理；之后换新目录重试，仍出现可连同 raw/ 目录反馈
+--- failure.json
+{
+  "schema_version": 1,
+  "command": "fetch",
+  "source": "okx-rest",
+  "exit_code": 3,
+  "location": "request 1",
+  "reason": "upstream_bad_response",
+  "message": "上游响应无法解析（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 1 次请求的正文不是合法的响应信封（JSON 之后还有内容）；不重试；原文见 <out>/raw/0001.body"
+}
+=== 顶层不是对象
+quay fetch: 上游响应无法解析（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 1 次请求的正文不是合法的响应信封（顶层不是对象）；不重试；原文见 <out>/raw/0001.body
+原始证据与失败详情已保留在 <out>（raw/ 共 1 次请求、703 字节，已取得 0 根）
+请核对 --base-url，并检查是否有改写响应的代理；之后换新目录重试，仍出现可连同 raw/ 目录反馈
+--- failure.json
+{
+  "schema_version": 1,
+  "command": "fetch",
+  "source": "okx-rest",
+  "exit_code": 3,
+  "location": "request 1",
+  "reason": "upstream_bad_response",
+  "message": "上游响应无法解析（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 1 次请求的正文不是合法的响应信封（顶层不是对象）；不重试；原文见 <out>/raw/0001.body"
+}
+=== 重复的键 code
+quay fetch: 上游响应无法解析（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 1 次请求的正文不是合法的响应信封（重复的键 "code"）；不重试；原文见 <out>/raw/0001.body
+原始证据与失败详情已保留在 <out>（raw/ 共 1 次请求、736 字节，已取得 0 根）
+请核对 --base-url，并检查是否有改写响应的代理；之后换新目录重试，仍出现可连同 raw/ 目录反馈
+--- failure.json
+{
+  "schema_version": 1,
+  "command": "fetch",
+  "source": "okx-rest",
+  "exit_code": 3,
+  "location": "request 1",
+  "reason": "upstream_bad_response",
+  "message": "上游响应无法解析（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 1 次请求的正文不是合法的响应信封（重复的键 \"code\"）；不重试；原文见 <out>/raw/0001.body"
+}
+=== 出现 null
+quay fetch: 上游响应无法解析（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 1 次请求的正文不是合法的响应信封（出现 null）；不重试；原文见 <out>/raw/0001.body
+原始证据与失败详情已保留在 <out>（raw/ 共 1 次请求、705 字节，已取得 0 根）
+请核对 --base-url，并检查是否有改写响应的代理；之后换新目录重试，仍出现可连同 raw/ 目录反馈
+--- failure.json
+{
+  "schema_version": 1,
+  "command": "fetch",
+  "source": "okx-rest",
+  "exit_code": 3,
+  "location": "request 1",
+  "reason": "upstream_bad_response",
+  "message": "上游响应无法解析（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 1 次请求的正文不是合法的响应信封（出现 null）；不重试；原文见 <out>/raw/0001.body"
+}
+=== 嵌套超过 32 层
+quay fetch: 上游响应无法解析（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 1 次请求的正文不是合法的响应信封（嵌套超过 32 层）；不重试；原文见 <out>/raw/0001.body
+原始证据与失败详情已保留在 <out>（raw/ 共 1 次请求、736 字节，已取得 0 根）
+请核对 --base-url，并检查是否有改写响应的代理；之后换新目录重试，仍出现可连同 raw/ 目录反馈
+--- failure.json
+{
+  "schema_version": 1,
+  "command": "fetch",
+  "source": "okx-rest",
+  "exit_code": 3,
+  "location": "request 1",
+  "reason": "upstream_bad_response",
+  "message": "上游响应无法解析（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 1 次请求的正文不是合法的响应信封（嵌套超过 32 层）；不重试；原文见 <out>/raw/0001.body"
+}
+=== 缺少 code
+quay fetch: 上游响应无法解析（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 1 次请求的正文不是合法的响应信封（缺少 code）；不重试；原文见 <out>/raw/0001.body
+原始证据与失败详情已保留在 <out>（raw/ 共 1 次请求、714 字节，已取得 0 根）
+请核对 --base-url，并检查是否有改写响应的代理；之后换新目录重试，仍出现可连同 raw/ 目录反馈
+--- failure.json
+{
+  "schema_version": 1,
+  "command": "fetch",
+  "source": "okx-rest",
+  "exit_code": 3,
+  "location": "request 1",
+  "reason": "upstream_bad_response",
+  "message": "上游响应无法解析（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 1 次请求的正文不是合法的响应信封（缺少 code）；不重试；原文见 <out>/raw/0001.body"
+}
+=== code 不是字符串
+quay fetch: 上游响应无法解析（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 1 次请求的正文不是合法的响应信封（code 不是字符串）；不重试；原文见 <out>/raw/0001.body
+原始证据与失败详情已保留在 <out>（raw/ 共 1 次请求、723 字节，已取得 0 根）
+请核对 --base-url，并检查是否有改写响应的代理；之后换新目录重试，仍出现可连同 raw/ 目录反馈
+--- failure.json
+{
+  "schema_version": 1,
+  "command": "fetch",
+  "source": "okx-rest",
+  "exit_code": 3,
+  "location": "request 1",
+  "reason": "upstream_bad_response",
+  "message": "上游响应无法解析（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 1 次请求的正文不是合法的响应信封（code 不是字符串）；不重试；原文见 <out>/raw/0001.body"
+}
+=== 缺少 data
+quay fetch: 上游响应无法解析（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 1 次请求的正文不是合法的响应信封（缺少 data）；不重试；原文见 <out>/raw/0001.body
+原始证据与失败详情已保留在 <out>（raw/ 共 1 次请求、715 字节，已取得 0 根）
+请核对 --base-url，并检查是否有改写响应的代理；之后换新目录重试，仍出现可连同 raw/ 目录反馈
+--- failure.json
+{
+  "schema_version": 1,
+  "command": "fetch",
+  "source": "okx-rest",
+  "exit_code": 3,
+  "location": "request 1",
+  "reason": "upstream_bad_response",
+  "message": "上游响应无法解析（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 1 次请求的正文不是合法的响应信封（缺少 data）；不重试；原文见 <out>/raw/0001.body"
+}
+=== data 不是数组
+quay fetch: 上游响应无法解析（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 1 次请求的正文不是合法的响应信封（data 不是数组）；不重试；原文见 <out>/raw/0001.body
+原始证据与失败详情已保留在 <out>（raw/ 共 1 次请求、725 字节，已取得 0 根）
+请核对 --base-url，并检查是否有改写响应的代理；之后换新目录重试，仍出现可连同 raw/ 目录反馈
+--- failure.json
+{
+  "schema_version": 1,
+  "command": "fetch",
+  "source": "okx-rest",
+  "exit_code": 3,
+  "location": "request 1",
+  "reason": "upstream_bad_response",
+  "message": "上游响应无法解析（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 1 次请求的正文不是合法的响应信封（data 不是数组）；不重试；原文见 <out>/raw/0001.body"
+}
+=== Content-Encoding
+quay fetch: 上游响应无法解析（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 1 次请求的 Content-Encoding 不是 identity；不重试；原文见 <out>/raw/0001.body；Content-Encoding: "gzip"
+原始证据与失败详情已保留在 <out>（raw/ 共 1 次请求、758 字节，已取得 0 根）
+请核对 --base-url，并检查是否有改写响应的代理；之后换新目录重试，仍出现可连同 raw/ 目录反馈
+--- failure.json
+{
+  "schema_version": 1,
+  "command": "fetch",
+  "source": "okx-rest",
+  "exit_code": 3,
+  "location": "request 1",
+  "reason": "upstream_bad_response",
+  "message": "上游响应无法解析（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 1 次请求的 Content-Encoding 不是 identity；不重试；原文见 <out>/raw/0001.body；Content-Encoding: \"gzip\""
+}
+=== 条数超限
+quay fetch: 上游返回条数超限（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 1 次请求返回 301 行，超过请求的 limit=300；不重试；原文见 <out>/raw/0001.body
+原始证据与失败详情已保留在 <out>（raw/ 共 1 次请求、30186 字节，已取得 0 根）
+请换新目录重试；仍出现可连同 raw/ 目录反馈
+--- failure.json
+{
+  "schema_version": 1,
+  "command": "fetch",
+  "source": "okx-rest",
+  "exit_code": 3,
+  "location": "request 1",
+  "reason": "upstream_rows_over_limit",
+  "message": "上游返回条数超限（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 1 次请求返回 301 行，超过请求的 limit=300；不重试；原文见 <out>/raw/0001.body"
+}
+=== 301 行且首行是坏行
+quay fetch: 上游返回条数超限（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 1 次请求返回 301 行，超过请求的 limit=300；不重试；原文见 <out>/raw/0001.body
+原始证据与失败详情已保留在 <out>（raw/ 共 1 次请求、30183 字节，已取得 0 根）
+请换新目录重试；仍出现可连同 raw/ 目录反馈
+--- failure.json
+{
+  "schema_version": 1,
+  "command": "fetch",
+  "source": "okx-rest",
+  "exit_code": 3,
+  "location": "request 1",
+  "reason": "upstream_rows_over_limit",
+  "message": "上游返回条数超限（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 1 次请求返回 301 行，超过请求的 limit=300；不重试；原文见 <out>/raw/0001.body"
+}
+=== 游标停滞
+quay fetch: 上游分页停滞（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 1 次请求（after=1735689780000，即 2025-01-01T00:03:00Z）返回的最早一根开盘于 2025-01-01T00:03:00Z，不早于游标，无法继续翻页；不重试；原文见 <out>/raw/0001.body
+原始证据与失败详情已保留在 <out>（raw/ 共 1 次请求、933 字节，已取得 0 根）
+请换新目录重试；仍出现可连同 raw/ 目录反馈
+--- failure.json
+{
+  "schema_version": 1,
+  "command": "fetch",
+  "source": "okx-rest",
+  "exit_code": 3,
+  "location": "request 1",
+  "reason": "upstream_page_stalled",
+  "message": "上游分页停滞（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 1 次请求（after=1735689780000，即 2025-01-01T00:03:00Z）返回的最早一根开盘于 2025-01-01T00:03:00Z，不早于游标，无法继续翻页；不重试；原文见 <out>/raw/0001.body"
+}
+=== 首页为空
+quay fetch: 上游返回空页（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 1 次请求（after=1735689780000，即 2025-01-01T00:03:00Z）返回 0 条，区间内没有取到任何 K 线；不重试；原文见 <out>/raw/0001.body
+原始证据与失败详情已保留在 <out>（raw/ 共 1 次请求、734 字节，已取得 0 根）
+OKX 的 1 分钟历史有保留期限，可能不保留这么早的数据；请核对 --from 与 --to，或改用更近的区间后换新目录重试
+--- failure.json
+{
+  "schema_version": 1,
+  "command": "fetch",
+  "source": "okx-rest",
+  "exit_code": 3,
+  "location": "request 1",
+  "reason": "upstream_empty_page",
+  "message": "上游返回空页（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 1 次请求（after=1735689780000，即 2025-01-01T00:03:00Z）返回 0 条，区间内没有取到任何 K 线；不重试；原文见 <out>/raw/0001.body"
+}
+=== 首页为空但发生在重试之后
+quay fetch: 上游返回空页（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 2 次请求（第 1 页的第 2 次尝试，after=1735689780000，即 2025-01-01T00:03:00Z）返回 0 条，区间内没有取到任何 K 线；此前已重试 1 次（等待 1 秒），这一次不再重试；原文见 <out>/raw/0002.body
+原始证据与失败详情已保留在 <out>（raw/ 共 2 次请求、1479 字节，已取得 0 根）
+OKX 的 1 分钟历史有保留期限，可能不保留这么早的数据；请核对 --from 与 --to，或改用更近的区间后换新目录重试
+--- failure.json
+{
+  "schema_version": 1,
+  "command": "fetch",
+  "source": "okx-rest",
+  "exit_code": 3,
+  "location": "request 2",
+  "reason": "upstream_empty_page",
+  "message": "上游返回空页（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 2 次请求（第 1 页的第 2 次尝试，after=1735689780000，即 2025-01-01T00:03:00Z）返回 0 条，区间内没有取到任何 K 线；此前已重试 1 次（等待 1 秒），这一次不再重试；原文见 <out>/raw/0002.body"
+}
+=== 第 2 页为空
+quay fetch: 上游返回空页（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:06:00Z）: 第 2 次请求（after=1735689780000，即 2025-01-01T00:03:00Z）返回 0 条，未能到达 --from 2025-01-01T00:00:00Z；已取得的最早一根开盘于 2025-01-01T00:03:00Z，还差 3 分钟；不重试；原文见 <out>/raw/0002.body
+原始证据与失败详情已保留在 <out>（raw/ 共 2 次请求、1762 字节，已取得 3 根）
+OKX 的 1 分钟历史可能不保留这么早的数据；请把 --from 改到不早于 2025-01-01T00:03:00Z 后换新目录重试
+--- failure.json
+{
+  "schema_version": 1,
+  "command": "fetch",
+  "source": "okx-rest",
+  "exit_code": 3,
+  "location": "request 2",
+  "reason": "upstream_empty_page",
+  "message": "上游返回空页（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:06:00Z）: 第 2 次请求（after=1735689780000，即 2025-01-01T00:03:00Z）返回 0 条，未能到达 --from 2025-01-01T00:00:00Z；已取得的最早一根开盘于 2025-01-01T00:03:00Z，还差 3 分钟；不重试；原文见 <out>/raw/0002.body"
+}
+=== 单响应超限
+quay fetch: 上游单响应超限（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 1 次请求的正文超过单响应上限 1024 字节；不重试；已收到的部分见 <out>/raw/0001.body
+原始证据与失败详情已保留在 <out>（raw/ 共 1 次请求、1733 字节，已取得 0 根）
+请换新目录重试；仍出现可连同 raw/ 目录反馈
+--- failure.json
+{
+  "schema_version": 1,
+  "command": "fetch",
+  "source": "okx-rest",
+  "exit_code": 3,
+  "location": "request 1",
+  "reason": "upstream_body_too_large",
+  "message": "上游单响应超限（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 1 次请求的正文超过单响应上限 1024 字节；不重试；已收到的部分见 <out>/raw/0001.body"
+}
+=== 单响应超限·默认上限
+quay fetch: 上游单响应超限（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 1 次请求的正文超过单响应上限 8 MiB；不重试；已收到的部分见 <out>/raw/0001.body
+原始证据与失败详情已保留在 <out>（raw/ 共 1 次请求、8389270 字节，已取得 0 根）
+请换新目录重试；仍出现可连同 raw/ 目录反馈
+--- failure.json
+{
+  "schema_version": 1,
+  "command": "fetch",
+  "source": "okx-rest",
+  "exit_code": 3,
+  "location": "request 1",
+  "reason": "upstream_body_too_large",
+  "message": "上游单响应超限（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 1 次请求的正文超过单响应上限 8 MiB；不重试；已收到的部分见 <out>/raw/0001.body"
+}
+=== 累计上限·503 的正文耗尽
+quay fetch: 上游分页超出上限（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 1 次请求正文的累计字节数达到单次下载上限 1024 字节；不重试；已收到的部分见 <out>/raw/0001.body
+原始证据与失败详情已保留在 <out>（raw/ 共 1 次请求、1733 字节，已取得 0 根）
+请缩短时间范围后换新目录重试
+--- failure.json
+{
+  "schema_version": 1,
+  "command": "fetch",
+  "source": "okx-rest",
+  "exit_code": 3,
+  "location": "request 1",
+  "reason": "upstream_budget_exceeded",
+  "message": "上游分页超出上限（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 1 次请求正文的累计字节数达到单次下载上限 1024 字节；不重试；已收到的部分见 <out>/raw/0001.body"
+}
+=== 累计上限·200 的正文耗尽
+quay fetch: 上游分页超出上限（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 1 次请求正文的累计字节数达到单次下载上限 1024 字节；不重试；已收到的部分见 <out>/raw/0001.body
+原始证据与失败详情已保留在 <out>（raw/ 共 1 次请求、1733 字节，已取得 0 根）
+请缩短时间范围后换新目录重试
+--- failure.json
+{
+  "schema_version": 1,
+  "command": "fetch",
+  "source": "okx-rest",
+  "exit_code": 3,
+  "location": "request 1",
+  "reason": "upstream_budget_exceeded",
+  "message": "上游分页超出上限（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 1 次请求正文的累计字节数达到单次下载上限 1024 字节；不重试；已收到的部分见 <out>/raw/0001.body"
+}
+=== 尝试次数上限·待重试的是 502
+quay fetch: 上游分页超出上限（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 已发出 2 次尝试，达到单次下载的尝试次数上限，第 3 次没有发出；还没有取到任何 K 线；第 2 次请求的结果是上游返回 HTTP 502，因达到尝试次数上限没有再重试（此前这一页已重试 1 次，等待 1 秒）；全部响应见 <out>/raw/
+原始证据与失败详情已保留在 <out>（raw/ 共 2 次请求、1440 字节，已取得 0 根）
+请缩短时间范围后换新目录重试
+--- failure.json
+{
+  "schema_version": 1,
+  "command": "fetch",
+  "source": "okx-rest",
+  "exit_code": 3,
+  "location": "request 2",
+  "reason": "upstream_budget_exceeded",
+  "message": "上游分页超出上限（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 已发出 2 次尝试，达到单次下载的尝试次数上限，第 3 次没有发出；还没有取到任何 K 线；第 2 次请求的结果是上游返回 HTTP 502，因达到尝试次数上限没有再重试（此前这一页已重试 1 次，等待 1 秒）；全部响应见 <out>/raw/"
+}
+=== 尝试次数上限·待重试的是截断
+quay fetch: 上游分页超出上限（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 已发出 2 次尝试，达到单次下载的尝试次数上限，第 3 次没有发出；还没有取到任何 K 线；第 2 次请求的结果是上游正文不完整: 正文传输中断，已收到 24 字节，因达到尝试次数上限没有再重试（此前这一页已重试 1 次，等待 1 秒）；全部响应见 <out>/raw/
+原始证据与失败详情已保留在 <out>（raw/ 共 2 次请求、1582 字节，已取得 0 根）
+请缩短时间范围后换新目录重试
+--- failure.json
+{
+  "schema_version": 1,
+  "command": "fetch",
+  "source": "okx-rest",
+  "exit_code": 3,
+  "location": "request 2",
+  "reason": "upstream_budget_exceeded",
+  "message": "上游分页超出上限（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 已发出 2 次尝试，达到单次下载的尝试次数上限，第 3 次没有发出；还没有取到任何 K 线；第 2 次请求的结果是上游正文不完整: 正文传输中断，已收到 24 字节，因达到尝试次数上限没有再重试（此前这一页已重试 1 次，等待 1 秒）；全部响应见 <out>/raw/"
+}
+=== 尝试次数上限·待重试的是超时
+quay fetch: 上游分页超出上限（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 已发出 2 次尝试，达到单次下载的尝试次数上限，第 3 次没有发出；还没有取到任何 K 线；第 2 次请求的结果是上游超时: 在 250 毫秒内未收到完整响应，因达到尝试次数上限没有再重试（此前这一页已重试 1 次，等待 1 秒）；全部响应见 <out>/raw/
+原始证据与失败详情已保留在 <out>（raw/ 共 2 次请求、962 字节，已取得 0 根）
+请缩短时间范围后换新目录重试
+--- failure.json
+{
+  "schema_version": 1,
+  "command": "fetch",
+  "source": "okx-rest",
+  "exit_code": 3,
+  "location": "request 2",
+  "reason": "upstream_budget_exceeded",
+  "message": "上游分页超出上限（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 已发出 2 次尝试，达到单次下载的尝试次数上限，第 3 次没有发出；还没有取到任何 K 线；第 2 次请求的结果是上游超时: 在 250 毫秒内未收到完整响应，因达到尝试次数上限没有再重试（此前这一页已重试 1 次，等待 1 秒）；全部响应见 <out>/raw/"
+}
+=== 尝试次数上限·第 200 次不是失败点
+quay fetch: 上游分页超出上限（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:51:00Z）: 已发出 200 次尝试，达到单次下载的尝试次数上限，第 201 次没有发出；最早一根开盘于 2025-01-01T00:01:00Z，仍未到达 --from 2025-01-01T00:00:00Z；全部响应见 <out>/raw/
+原始证据与失败详情已保留在 <out>（raw/ 共 200 次请求、153548 字节，已取得 50 根）
+请缩短时间范围，或以 2025-01-01T00:01:00Z 为界拆成两段，换新目录重试
+--- failure.json
+{
+  "schema_version": 1,
+  "command": "fetch",
+  "source": "okx-rest",
+  "exit_code": 3,
+  "location": "request 200",
+  "reason": "upstream_budget_exceeded",
+  "message": "上游分页超出上限（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:51:00Z）: 已发出 200 次尝试，达到单次下载的尝试次数上限，第 201 次没有发出；最早一根开盘于 2025-01-01T00:01:00Z，仍未到达 --from 2025-01-01T00:00:00Z；全部响应见 <out>/raw/"
+}
+=== 尝试次数上限·第 200 次是待重试的失败
+quay fetch: 上游分页超出上限（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:51:00Z）: 已发出 200 次尝试，达到单次下载的尝试次数上限，第 201 次没有发出；最早一根开盘于 2025-01-01T00:01:00Z，仍未到达 --from 2025-01-01T00:00:00Z；第 200 次请求的结果是上游限流: 收到 HTTP 429，因达到尝试次数上限没有再重试（此前这一页已重试 1 次，等待 1 秒）；全部响应见 <out>/raw/
+原始证据与失败详情已保留在 <out>（raw/ 共 200 次请求、153548 字节，已取得 50 根）
+请缩短时间范围，或以 2025-01-01T00:01:00Z 为界拆成两段，换新目录重试；上游正在限流，重试前请等待一分钟以上
+--- failure.json
+{
+  "schema_version": 1,
+  "command": "fetch",
+  "source": "okx-rest",
+  "exit_code": 3,
+  "location": "request 200",
+  "reason": "upstream_budget_exceeded",
+  "message": "上游分页超出上限（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:51:00Z）: 已发出 200 次尝试，达到单次下载的尝试次数上限，第 201 次没有发出；最早一根开盘于 2025-01-01T00:01:00Z，仍未到达 --from 2025-01-01T00:00:00Z；第 200 次请求的结果是上游限流: 收到 HTTP 429，因达到尝试次数上限没有再重试（此前这一页已重试 1 次，等待 1 秒）；全部响应见 <out>/raw/"
+}
+=== 坏行·字段数不是 9
+quay fetch: 上游数据不符合契约（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 1 次请求 data 数组第 2 项应为 9 个字符串，实际是 8 个元素；不重试；原文见 <out>/raw/0001.body
+原始证据与失败详情已保留在 <out>（raw/ 共 1 次请求、1027 字节，已取得 0 根）
+请对照原文：字段本身异常是上游问题，字段正常却报错是 quay 的解析缺陷；可换新目录重试一次，仍出现请连同 raw/ 目录反馈
+--- failure.json
+{
+  "schema_version": 1,
+  "command": "fetch",
+  "source": "okx-rest",
+  "exit_code": 2,
+  "location": "request 1 row 2",
+  "reason": "data_bad_row",
+  "message": "上游数据不符合契约（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 1 次请求 data 数组第 2 项应为 9 个字符串，实际是 8 个元素；不重试；原文见 <out>/raw/0001.body"
+}
+=== 坏行·元素不是字符串
+quay fetch: 上游数据不符合契约（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 1 次请求 data 数组第 2 项的第 1 列不是字符串；不重试；原文见 <out>/raw/0001.body
+原始证据与失败详情已保留在 <out>（raw/ 共 1 次请求、1029 字节，已取得 0 根）
+请对照原文：字段本身异常是上游问题，字段正常却报错是 quay 的解析缺陷；可换新目录重试一次，仍出现请连同 raw/ 目录反馈
+--- failure.json
+{
+  "schema_version": 1,
+  "command": "fetch",
+  "source": "okx-rest",
+  "exit_code": 2,
+  "location": "request 1 row 2",
+  "reason": "data_bad_row",
+  "message": "上游数据不符合契约（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 1 次请求 data 数组第 2 项的第 1 列不是字符串；不重试；原文见 <out>/raw/0001.body"
+}
+=== 坏行·价格不是数字
+quay fetch: 上游数据不符合契约（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 1 次请求 data 数组第 2 项的第 2 列 o 不是有效的十进制数（最多 8 位小数）；不重试；原文见 <out>/raw/0001.body；o 原值 "abc"
+原始证据与失败详情已保留在 <out>（raw/ 共 1 次请求、1028 字节，已取得 0 根）
+请对照原文：字段本身异常是上游问题，字段正常却报错是 quay 的解析缺陷；可换新目录重试一次，仍出现请连同 raw/ 目录反馈
+--- failure.json
+{
+  "schema_version": 1,
+  "command": "fetch",
+  "source": "okx-rest",
+  "exit_code": 2,
+  "location": "request 1 row 2",
+  "reason": "data_bad_row",
+  "message": "上游数据不符合契约（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 1 次请求 data 数组第 2 项的第 2 列 o 不是有效的十进制数（最多 8 位小数）；不重试；原文见 <out>/raw/0001.body；o 原值 \"abc\""
+}
+=== 坏行·confirm 不是 0 或 1
+quay fetch: 上游数据不符合契约（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 1 次请求 data 数组第 2 项的 confirm 不是 "0" 或 "1"；不重试；原文见 <out>/raw/0001.body；confirm 原值 "2"
+原始证据与失败详情已保留在 <out>（raw/ 共 1 次请求、1031 字节，已取得 0 根）
+请对照原文：字段本身异常是上游问题，字段正常却报错是 quay 的解析缺陷；可换新目录重试一次，仍出现请连同 raw/ 目录反馈
+--- failure.json
+{
+  "schema_version": 1,
+  "command": "fetch",
+  "source": "okx-rest",
+  "exit_code": 2,
+  "location": "request 1 row 2",
+  "reason": "data_bad_row",
+  "message": "上游数据不符合契约（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 1 次请求 data 数组第 2 项的 confirm 不是 \"0\" 或 \"1\"；不重试；原文见 <out>/raw/0001.body；confirm 原值 \"2\""
+}
+=== 坏行·高低关系不成立
+quay fetch: 上游数据不符合契约（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 1 次请求 data 数组第 2 项不合法: high 98.00000000 低于 open/close（101.01000000/101.04000000）；不重试；原文见 <out>/raw/0001.body
+原始证据与失败详情已保留在 <out>（raw/ 共 1 次请求、1030 字节，已取得 0 根）
+请对照原文：字段本身异常是上游问题，字段正常却报错是 quay 的解析缺陷；可换新目录重试一次，仍出现请连同 raw/ 目录反馈
+--- failure.json
+{
+  "schema_version": 1,
+  "command": "fetch",
+  "source": "okx-rest",
+  "exit_code": 2,
+  "location": "request 1 row 2",
+  "reason": "data_bad_row",
+  "message": "上游数据不符合契约（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 1 次请求 data 数组第 2 项不合法: high 98.00000000 低于 open/close（101.01000000/101.04000000）；不重试；原文见 <out>/raw/0001.body"
+}
+=== 坏行且游标停滞
+quay fetch: 上游数据不符合契约（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 1 次请求 data 数组第 1 项的第 2 列 o 不是有效的十进制数（最多 8 位小数）；不重试；原文见 <out>/raw/0001.body；o 原值 "abc"
+原始证据与失败详情已保留在 <out>（raw/ 共 1 次请求、1029 字节，已取得 0 根）
+请对照原文：字段本身异常是上游问题，字段正常却报错是 quay 的解析缺陷；可换新目录重试一次，仍出现请连同 raw/ 目录反馈
+--- failure.json
+{
+  "schema_version": 1,
+  "command": "fetch",
+  "source": "okx-rest",
+  "exit_code": 2,
+  "location": "request 1 row 1",
+  "reason": "data_bad_row",
+  "message": "上游数据不符合契约（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 1 次请求 data 数组第 1 项的第 2 列 o 不是有效的十进制数（最多 8 位小数）；不重试；原文见 <out>/raw/0001.body；o 原值 \"abc\""
+}
+=== 502 后游标停滞
+quay fetch: 上游分页停滞（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 2 次请求（第 1 页的第 2 次尝试，after=1735689780000，即 2025-01-01T00:03:00Z）返回的最早一根开盘于 2025-01-01T00:03:00Z，不早于游标，无法继续翻页；此前已重试 1 次（等待 1 秒），这一次不再重试；原文见 <out>/raw/0002.body
+原始证据与失败详情已保留在 <out>（raw/ 共 2 次请求、1653 字节，已取得 0 根）
+请换新目录重试；仍出现可连同 raw/ 目录反馈
+--- failure.json
+{
+  "schema_version": 1,
+  "command": "fetch",
+  "source": "okx-rest",
+  "exit_code": 3,
+  "location": "request 2",
+  "reason": "upstream_page_stalled",
+  "message": "上游分页停滞（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 2 次请求（第 1 页的第 2 次尝试，after=1735689780000，即 2025-01-01T00:03:00Z）返回的最早一根开盘于 2025-01-01T00:03:00Z，不早于游标，无法继续翻页；此前已重试 1 次（等待 1 秒），这一次不再重试；原文见 <out>/raw/0002.body"
+}
+=== 坏行出现在重试之后
+quay fetch: 上游数据不符合契约（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 2 次请求（第 1 页的第 2 次尝试）data 数组第 2 项应为 9 个字符串，实际是 8 个元素；此前已重试 1 次（等待 1 秒），这一次不再重试；原文见 <out>/raw/0002.body
+原始证据与失败详情已保留在 <out>（raw/ 共 2 次请求、1747 字节，已取得 0 根）
+请对照原文：字段本身异常是上游问题，字段正常却报错是 quay 的解析缺陷；可换新目录重试一次，仍出现请连同 raw/ 目录反馈
+--- failure.json
+{
+  "schema_version": 1,
+  "command": "fetch",
+  "source": "okx-rest",
+  "exit_code": 2,
+  "location": "request 2 row 2",
+  "reason": "data_bad_row",
+  "message": "上游数据不符合契约（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 2 次请求（第 1 页的第 2 次尝试）data 数组第 2 项应为 9 个字符串，实际是 8 个元素；此前已重试 1 次（等待 1 秒），这一次不再重试；原文见 <out>/raw/0002.body"
+}
+=== 同键冲突·同一页
+quay fetch: 上游数据冲突（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 开盘 2025-01-01T00:01:00Z 的 K 线有两个版本，出自同一次尝试（第 1 次）；不重试；原文见 <out>/raw/0001.body；两版的 o,h,l,c,vol 分别为 [101.01000000 102.02000000 100.03000000 101.01000000 2.00000001] 与 [101.01000000 102.02000000 100.03000000 101.04000000 2.00000001]
+原始证据与失败详情已保留在 <out>（raw/ 共 1 次请求、1130 字节，已取得 3 根）
+请对照原文：字段本身异常是上游问题，字段正常却报错是 quay 的解析缺陷；可换新目录重试一次，仍出现请连同 raw/ 目录反馈
+--- failure.json
+{
+  "schema_version": 1,
+  "command": "fetch",
+  "source": "okx-rest",
+  "exit_code": 2,
+  "location": "1735689660000",
+  "reason": "data_conflict",
+  "message": "上游数据冲突（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 开盘 2025-01-01T00:01:00Z 的 K 线有两个版本，出自同一次尝试（第 1 次）；不重试；原文见 <out>/raw/0001.body；两版的 o,h,l,c,vol 分别为 [101.01000000 102.02000000 100.03000000 101.01000000 2.00000001] 与 [101.01000000 102.02000000 100.03000000 101.04000000 2.00000001]"
+}
+=== 同键冲突·跨页
+quay fetch: 上游数据冲突（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:06:00Z）: 开盘 2025-01-01T00:03:00Z 的 K 线有两个版本，出自第 1、2 次尝试；不重试；原文见 <out>/raw/0001.body、<out>/raw/0002.body；两版的 o,h,l,c,vol 分别为 [103.03000000 104.04000000 102.05000000 103.06000000 4.00000003] 与 [103.03000000 104.04000000 102.05000000 103.03000000 4.00000003]
+原始证据与失败详情已保留在 <out>（raw/ 共 2 次请求、2059 字节，已取得 5 根）
+请对照原文：字段本身异常是上游问题，字段正常却报错是 quay 的解析缺陷；可换新目录重试一次，仍出现请连同 raw/ 目录反馈
+--- failure.json
+{
+  "schema_version": 1,
+  "command": "fetch",
+  "source": "okx-rest",
+  "exit_code": 2,
+  "location": "1735689780000",
+  "reason": "data_conflict",
+  "message": "上游数据冲突（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:06:00Z）: 开盘 2025-01-01T00:03:00Z 的 K 线有两个版本，出自第 1、2 次尝试；不重试；原文见 <out>/raw/0001.body、<out>/raw/0002.body；两版的 o,h,l,c,vol 分别为 [103.03000000 104.04000000 102.05000000 103.06000000 4.00000003] 与 [103.03000000 104.04000000 102.05000000 103.03000000 4.00000003]"
+}
+=== 缺分钟·首段
+quay fetch: 上游数据缺分钟（区间 2025-01-01T00:01:00Z 至 2025-01-01T00:05:00Z）: 应有 4 根，实得 3 根，缺 1 根（首段）: 最早一根开盘于 2025-01-01T00:02:00Z，晚于 --from；不重试；全部响应见 <out>/raw/
+原始证据与失败详情已保留在 <out>（raw/ 共 1 次请求、1130 字节，已取得 3 根）
+请把 --from 改到不早于 2025-01-01T00:02:00Z 后换新目录重试
+--- failure.json
+{
+  "schema_version": 1,
+  "command": "fetch",
+  "source": "okx-rest",
+  "exit_code": 2,
+  "location": "1735689660000",
+  "reason": "data_gap",
+  "message": "上游数据缺分钟（区间 2025-01-01T00:01:00Z 至 2025-01-01T00:05:00Z）: 应有 4 根，实得 3 根，缺 1 根（首段）: 最早一根开盘于 2025-01-01T00:02:00Z，晚于 --from；不重试；全部响应见 <out>/raw/"
+}
+=== 缺分钟·首段因未确认
+quay fetch: 上游数据缺分钟（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:05:00Z）: 应有 5 根，实得 4 根，缺 1 根（首段）: 最早一根开盘于 2025-01-01T00:01:00Z，晚于 --from；其中 1 根上游尚未确认（confirm="0"）；不重试；全部响应见 <out>/raw/
+原始证据与失败详情已保留在 <out>（raw/ 共 1 次请求、1215 字节，已取得 4 根）
+请等上游确认后换新目录重试，或把 --from 改到不早于 2025-01-01T00:01:00Z 后换新目录重试
+--- failure.json
+{
+  "schema_version": 1,
+  "command": "fetch",
+  "source": "okx-rest",
+  "exit_code": 2,
+  "location": "1735689600000",
+  "reason": "data_gap",
+  "message": "上游数据缺分钟（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:05:00Z）: 应有 5 根，实得 4 根，缺 1 根（首段）: 最早一根开盘于 2025-01-01T00:01:00Z，晚于 --from；其中 1 根上游尚未确认（confirm=\"0\"）；不重试；全部响应见 <out>/raw/"
+}
+=== 缺分钟·尾段
+quay fetch: 上游数据缺分钟（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:06:00Z）: 应有 6 根，实得 5 根，缺 1 根（尾段）: 最后一根收盘于 2025-01-01T00:05:00Z，未到 --to 2025-01-01T00:06:00Z；不重试；全部响应见 <out>/raw/
+原始证据与失败详情已保留在 <out>（raw/ 共 1 次请求、1229 字节，已取得 5 根）
+请把 --to 改到不晚于 2025-01-01T00:05:00Z，或等几分钟后再试（换新目录）
+--- failure.json
+{
+  "schema_version": 1,
+  "command": "fetch",
+  "source": "okx-rest",
+  "exit_code": 2,
+  "location": "1735689900000",
+  "reason": "data_gap",
+  "message": "上游数据缺分钟（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:06:00Z）: 应有 6 根，实得 5 根，缺 1 根（尾段）: 最后一根收盘于 2025-01-01T00:05:00Z，未到 --to 2025-01-01T00:06:00Z；不重试；全部响应见 <out>/raw/"
+}
+=== 缺分钟·尾段因未确认
+quay fetch: 上游数据缺分钟（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:06:00Z）: 应有 6 根，实得 5 根，缺 1 根（尾段）: 最后一根收盘于 2025-01-01T00:05:00Z，未到 --to 2025-01-01T00:06:00Z；其中 1 根上游尚未确认（confirm="0"）；不重试；全部响应见 <out>/raw/
+原始证据与失败详情已保留在 <out>（raw/ 共 1 次请求、1313 字节，已取得 5 根）
+请把 --to 改到不晚于 2025-01-01T00:05:00Z，或等几分钟后再试（换新目录）
+--- failure.json
+{
+  "schema_version": 1,
+  "command": "fetch",
+  "source": "okx-rest",
+  "exit_code": 2,
+  "location": "1735689900000",
+  "reason": "data_gap",
+  "message": "上游数据缺分钟（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:06:00Z）: 应有 6 根，实得 5 根，缺 1 根（尾段）: 最后一根收盘于 2025-01-01T00:05:00Z，未到 --to 2025-01-01T00:06:00Z；其中 1 根上游尚未确认（confirm=\"0\"）；不重试；全部响应见 <out>/raw/"
+}
+=== 缺分钟·中间一段
+quay fetch: 上游数据缺分钟（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:05:00Z）: 应有 5 根，实得 4 根，缺 1 根（中段）: 2025-01-01T00:02:00Z（1 根）；不重试；全部响应见 <out>/raw/
+原始证据与失败详情已保留在 <out>（raw/ 共 1 次请求、1130 字节，已取得 4 根）
+请换新目录重试一次；仍缺说明上游该分钟确无数据，可把区间拆到缺口两侧分别下载（2025-01-01T00:02:00Z 之前与 2025-01-01T00:03:00Z 之后各下载一次）
+--- failure.json
+{
+  "schema_version": 1,
+  "command": "fetch",
+  "source": "okx-rest",
+  "exit_code": 2,
+  "location": "1735689720000",
+  "reason": "data_gap",
+  "message": "上游数据缺分钟（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:05:00Z）: 应有 5 根，实得 4 根，缺 1 根（中段）: 2025-01-01T00:02:00Z（1 根）；不重试；全部响应见 <out>/raw/"
+}
+=== 缺分钟·多段
+quay fetch: 上游数据缺分钟（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:05:00Z）: 应有 5 根，实得 3 根，缺 2 根、共 2 段: 2025-01-01T00:01:00Z（1 根）、2025-01-01T00:03:00Z（1 根）；不重试；全部响应见 <out>/raw/
+原始证据与失败详情已保留在 <out>（raw/ 共 1 次请求、1031 字节，已取得 3 根）
+请换新目录重试一次；仍缺说明上游这些分钟确无数据，可把区间按缺口拆成几段分别下载（缺口起点 2025-01-01T00:01:00Z、2025-01-01T00:03:00Z）
+--- failure.json
+{
+  "schema_version": 1,
+  "command": "fetch",
+  "source": "okx-rest",
+  "exit_code": 2,
+  "location": "1735689660000",
+  "reason": "data_gap",
+  "message": "上游数据缺分钟（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:05:00Z）: 应有 5 根，实得 3 根，缺 2 根、共 2 段: 2025-01-01T00:01:00Z（1 根）、2025-01-01T00:03:00Z（1 根）；不重试；全部响应见 <out>/raw/"
+}
+=== 缺分钟·多段含尾段
+quay fetch: 上游数据缺分钟（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:05:00Z）: 应有 5 根，实得 2 根，缺 3 根、共 2 段: 2025-01-01T00:01:00Z（1 根）、2025-01-01T00:03:00Z（2 根）；含尾段: 最后一根收盘于 2025-01-01T00:03:00Z，未到 --to 2025-01-01T00:05:00Z；不重试；全部响应见 <out>/raw/
+原始证据与失败详情已保留在 <out>（raw/ 共 1 次请求、932 字节，已取得 2 根）
+请把 --to 改到不晚于 2025-01-01T00:03:00Z，或等几分钟后再试（换新目录）
+--- failure.json
+{
+  "schema_version": 1,
+  "command": "fetch",
+  "source": "okx-rest",
+  "exit_code": 2,
+  "location": "1735689660000",
+  "reason": "data_gap",
+  "message": "上游数据缺分钟（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:05:00Z）: 应有 5 根，实得 2 根，缺 3 根、共 2 段: 2025-01-01T00:01:00Z（1 根）、2025-01-01T00:03:00Z（2 根）；含尾段: 最后一根收盘于 2025-01-01T00:03:00Z，未到 --to 2025-01-01T00:05:00Z；不重试；全部响应见 <out>/raw/"
+}
+=== 缺分钟·多段含首段和尾段
+quay fetch: 上游数据缺分钟（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:05:00Z）: 应有 5 根，实得 1 根，缺 4 根、共 2 段: 2025-01-01T00:00:00Z（2 根）、2025-01-01T00:03:00Z（2 根）；含首段: 最早一根开盘于 2025-01-01T00:02:00Z，晚于 --from；含尾段: 最后一根收盘于 2025-01-01T00:03:00Z，未到 --to 2025-01-01T00:05:00Z；其中 2 根上游尚未确认（confirm="0"）；不重试；全部响应见 <out>/raw/
+原始证据与失败详情已保留在 <out>（raw/ 共 1 次请求、1002 字节，已取得 1 根）
+请把 --from 改到不早于 2025-01-01T00:02:00Z、把 --to 改到不晚于 2025-01-01T00:03:00Z，或等几分钟后再试（换新目录）
+--- failure.json
+{
+  "schema_version": 1,
+  "command": "fetch",
+  "source": "okx-rest",
+  "exit_code": 2,
+  "location": "1735689600000",
+  "reason": "data_gap",
+  "message": "上游数据缺分钟（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:05:00Z）: 应有 5 根，实得 1 根，缺 4 根、共 2 段: 2025-01-01T00:00:00Z（2 根）、2025-01-01T00:03:00Z（2 根）；含首段: 最早一根开盘于 2025-01-01T00:02:00Z，晚于 --from；含尾段: 最后一根收盘于 2025-01-01T00:03:00Z，未到 --to 2025-01-01T00:05:00Z；其中 2 根上游尚未确认（confirm=\"0\"）；不重试；全部响应见 <out>/raw/"
+}
+=== 缺分钟·整个区间未确认
+quay fetch: 上游数据缺分钟（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 应有 3 根，实得 0 根，缺 3 根（整个区间）: 区间内没有任何已确认的 K 线；其中 3 根上游尚未确认（confirm="0"）；不重试；全部响应见 <out>/raw/
+原始证据与失败详情已保留在 <out>（raw/ 共 1 次请求、987 字节，已取得 0 根）
+区间内的 K 线都还没有被上游确认：请等几分钟后再试（换新目录）
+--- failure.json
+{
+  "schema_version": 1,
+  "command": "fetch",
+  "source": "okx-rest",
+  "exit_code": 2,
+  "location": "1735689600000",
+  "reason": "data_gap",
+  "message": "上游数据缺分钟（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 应有 3 根，实得 0 根，缺 3 根（整个区间）: 区间内没有任何已确认的 K 线；其中 3 根上游尚未确认（confirm=\"0\"）；不重试；全部响应见 <out>/raw/"
+}
+=== raw 建不出来
+quay fetch: 本地写入失败（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 创建目录 <out>/raw 失败: no space left on device
+已保留输出目录 <out>（只有 failure.json；尚未发出请求）
+请检查磁盘空间与目录权限，修正后换新目录重试
+--- failure.json
+{
+  "schema_version": 1,
+  "command": "fetch",
+  "source": "okx-rest",
+  "exit_code": 4,
+  "location": "raw",
+  "reason": "out_write",
+  "message": "本地写入失败（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 创建目录 <out>/raw 失败: no space left on device"
+}
+=== 存证失败·写正文
+quay fetch: 本地写入失败（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 保存原始证据 <out>/raw/0001.body 失败: no space left on device
+已保留输出目录 <out>（已发出 1 次请求，已取得 0 根；raw/ 的证据不完整，共 0 字节；failure.json 已写出）
+请检查磁盘空间与目录权限，修正后换新目录重试
+--- failure.json
+{
+  "schema_version": 1,
+  "command": "fetch",
+  "source": "okx-rest",
+  "exit_code": 4,
+  "location": "raw/0001.body",
+  "reason": "out_write",
+  "message": "本地写入失败（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 保存原始证据 <out>/raw/0001.body 失败: no space left on device"
+}
+=== 存证失败·写 meta
+quay fetch: 本地写入失败（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:06:00Z）: 保存原始证据 <out>/raw/0002.meta.json 失败: no space left on device
+已保留输出目录 <out>（已发出 2 次请求，已取得 3 根；raw/ 的证据不完整，共 1356 字节；failure.json 已写出）
+请检查磁盘空间与目录权限，修正后换新目录重试
+--- failure.json
+{
+  "schema_version": 1,
+  "command": "fetch",
+  "source": "okx-rest",
+  "exit_code": 4,
+  "location": "raw/0002.meta.json",
+  "reason": "out_write",
+  "message": "本地写入失败（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:06:00Z）: 保存原始证据 <out>/raw/0002.meta.json 失败: no space left on device"
+}
+=== 存证失败且 failure.json 写不出
+quay fetch: 本地写入失败（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 保存原始证据 <out>/raw/0001.body 失败: no space left on device
+已保留输出目录 <out>（已发出 1 次请求，已取得 0 根；raw/ 的证据不完整，共 0 字节）；failure.json 未能写出: no space left on device
+请检查磁盘空间与目录权限，修正后换新目录重试
+=== 写 bars.csv 失败
+quay fetch: 本地写入失败（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 写入 <out>/bars.csv 失败: no space left on device
+原始证据与失败详情已保留在 <out>（raw/ 共 1 次请求、1031 字节，已取得 3 根）
+请检查磁盘空间与目录权限，修正后换新目录重试
+--- failure.json
+{
+  "schema_version": 1,
+  "command": "fetch",
+  "source": "okx-rest",
+  "exit_code": 4,
+  "location": "bars.csv",
+  "reason": "out_write",
+  "message": "本地写入失败（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 写入 <out>/bars.csv 失败: no space left on device"
+}
+=== 写 dataset.json 失败
+quay fetch: 本地写入失败（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 写入 <out>/dataset.json 失败: no space left on device
+原始证据与失败详情已保留在 <out>（raw/ 共 1 次请求、1031 字节，已取得 3 根）；已删除 bars.csv
+请检查磁盘空间与目录权限，修正后换新目录重试
+--- failure.json
+{
+  "schema_version": 1,
+  "command": "fetch",
+  "source": "okx-rest",
+  "exit_code": 4,
+  "location": "dataset.json",
+  "reason": "out_write",
+  "message": "本地写入失败（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 写入 <out>/dataset.json 失败: no space left on device"
+}
+=== 写 dataset.json 失败且删 bars.csv 失败
+quay fetch: 本地写入失败（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 写入 <out>/dataset.json 失败: no space left on device
+原始证据与失败详情已保留在 <out>（raw/ 共 1 次请求、1031 字节，已取得 3 根）；删除 bars.csv 失败: operation not permitted，该目录没有可用的数据集
+请检查磁盘空间与目录权限，修正后换新目录重试
+--- failure.json
+{
+  "schema_version": 1,
+  "command": "fetch",
+  "source": "okx-rest",
+  "exit_code": 4,
+  "location": "dataset.json",
+  "reason": "out_write",
+  "message": "本地写入失败（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 写入 <out>/dataset.json 失败: no space left on device"
+}
+=== failure.json 写不出
+quay fetch: 上游返回 HTTP 403（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 第 1 次请求返回 HTTP 403；不重试；原文见 <out>/raw/0001.body
+原始证据已保留在 <out>（raw/ 共 1 次请求、703 字节，已取得 0 根）；failure.json 未能写出: no space left on device
+请核对 --base-url，并对照 raw/ 里的响应确认原因；另请检查磁盘空间与目录权限
+=== raw 建不出来且 failure.json 写不出
+quay fetch: 本地写入失败（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 创建目录 <out>/raw 失败: no space left on device
+已保留空的输出目录 <out>；failure.json 未能写出: no space left on device
+请检查磁盘空间与目录权限，修正后换新目录重试
+=== 内部错误·生成步骤返回普通错误
+quay fetch: 内部错误（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: boom �[2J
+原始证据已保留在 <out>（raw/ 共 1 次请求、1031 字节，已取得 3 根），未写 failure.json
+这是 quay 的缺陷，请连同 raw/ 目录反馈
+=== 内部错误·原因码不在封闭清单内
+quay fetch: 内部错误（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 原因码 mystery_code 不在封闭清单内: x
+已保留输出目录 <out>（尚未发出请求，raw/ 为空），未写 failure.json
+这是 quay 的缺陷，请连同 raw/ 目录反馈
+=== 内部错误·下载没有返回结果
+quay fetch: 内部错误（区间 2025-01-01T00:00:00Z 至 2025-01-01T00:03:00Z）: 下载没有返回结果
+已保留输出目录 <out>（尚未发出请求，raw/ 为空），未写 failure.json
+这是 quay 的缺陷，请连同 raw/ 目录反馈

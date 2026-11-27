@@ -12,6 +12,8 @@ import (
 type BuildInput struct {
 	Source, Market, Instrument string
 	BaseUnit, QuoteUnit        string
+	// GapPolicy 为空时按 dense 校验。sparse 允许缺口，但至少须有一根确认 K 线。
+	GapPolicy string
 	// FromMS 与 ToMS 是请求区间 [FromMS, ToMS)，两端对齐分钟。
 	FromMS, ToMS int64
 	// Bars 是 Merge 的结果：升序、每键一行、都落在区间内。
@@ -34,13 +36,22 @@ type BuildFiles struct {
 const barsHeaderLine = "open_time_ms,close_time_ms,available_at_ms,received_at_ms,open,high,low,close,volume\n"
 
 // Build 由合并后的 K 线生成规范化的数据集：核对首尾与缺口，回填元数据，渲染 bars.csv 与 dataset.json。
-// 它只做计算，不碰文件；有缺口时返回 *GapError，调用方此时还没有写任何文件。
-// time_mode 固定为 historical-close，gap_policy 固定为 dense：fetch 只产出这一种，sparse 留到 VoyageFeed。
+// 它只做计算，不碰文件；dense 有缺口或 sparse 没有确认 K 线时返回 *GapError。
+// time_mode 固定为 historical-close。
 // 缺口数在去重与全部校验之后计算，所以 duplicates_ignored 不影响 missing_count。
 func Build(in BuildInput) (BuildFiles, error) {
 	if in.FromMS < 0 || in.ToMS <= in.FromMS || in.FromMS%domain.BarMs != 0 || in.ToMS%domain.BarMs != 0 {
 		return BuildFiles{}, domain.NewFault(domain.FaultInternal, domain.ReasonEngineInvariant, "",
 			"数据集的区间 [%d,%d) 须对齐分钟且结束晚于开始", in.FromMS, in.ToMS)
+	}
+	gapPolicy := in.GapPolicy
+	switch gapPolicy {
+	case "":
+		gapPolicy = GapPolicyDense
+	case GapPolicyDense, GapPolicySparse:
+	default:
+		return BuildFiles{}, domain.NewFault(domain.FaultInternal, domain.ReasonEngineInvariant,
+			"", "生成数据集的 gap_policy 非法：%q", gapPolicy)
 	}
 	for _, b := range in.Bars {
 		// 行校验在适配器里做过了；这里再不过就是缺陷，不是上游数据的问题。
@@ -49,7 +60,8 @@ func Build(in BuildInput) (BuildFiles, error) {
 				fmt.Sprint(b.OpenTimeMS), "合并后的 K 线不合法或落在区间之外: %v", err)
 		}
 	}
-	if CountMissing(in.FromMS, in.ToMS, in.Bars) > 0 {
+	missing := CountMissing(in.FromMS, in.ToMS, in.Bars)
+	if len(in.Bars) == 0 || (gapPolicy == GapPolicyDense && missing > 0) {
 		return BuildFiles{}, newGapError(in)
 	}
 	var b strings.Builder
@@ -72,8 +84,8 @@ func Build(in BuildInput) (BuildFiles, error) {
 		ToMS:               in.ToMS,
 		RowCount:           int64(len(in.Bars)),
 		TimeMode:           TimeModeHistorical,
-		GapPolicy:          GapPolicyDense,
-		MissingCount:       0,
+		GapPolicy:          gapPolicy,
+		MissingCount:       missing,
 		DuplicatesIgnored:  in.DuplicatesIgnored,
 		UnconfirmedSkipped: in.UnconfirmedSkipped,
 		BarsSHA256:         SHA256Hex(barsCSV),
@@ -86,7 +98,7 @@ func Build(in BuildInput) (BuildFiles, error) {
 	return BuildFiles{BarsCSV: barsCSV, DatasetJSON: datasetJSON, Meta: meta}, nil
 }
 
-// GapError 是 dense 数据集的首、中、尾有缺口。它带着拼文案要用的全部事实：
+// GapError 是 dense 数据集有缺口或 sparse 数据集没有确认 K 线。它带着拼文案要用的全部事实：
 // 缺口各段、其中上游给了未确认行的根数、首根的开盘与末根的收盘。Fault() 把它变成结构化错误。
 type GapError struct {
 	FromMS, ToMS int64 // 请求区间
@@ -138,7 +150,7 @@ const listedGaps = 5
 func (e *GapError) Fault() *domain.Fault {
 	head := fmt.Sprintf("区间 %s 至 %s 应有 %d 根，实得 %d 根，缺 %d 根",
 		formatUTCSecond(e.FromMS), formatUTCSecond(e.ToMS), e.slots(), e.got(), e.missing())
-	none := e.FirstOpenMS == 0
+	none := e.LastCloseMS == 0
 	lead := func() string { return "最早一根开盘于 " + formatUTCSecond(e.FirstOpenMS) + "，晚于 --from" }
 	tail := func() string {
 		s := "最后一根收盘于 " + formatUTCSecond(e.LastCloseMS) + "，未到 --to " + formatUTCSecond(e.ToMS)
@@ -157,6 +169,9 @@ func (e *GapError) Fault() *domain.Fault {
 		detail = "（整个区间）: " + tail()
 	case len(e.Gaps) == 1 && first.StartMS == e.FromMS:
 		detail = "（首段）: " + lead()
+		if e.Unconfirmed > 0 {
+			detail += fmt.Sprintf("；其中 %d 根上游尚未确认（confirm=\"0\"）", e.Unconfirmed)
+		}
 	case len(e.Gaps) == 1 && last.EndMS == e.ToMS:
 		detail = "（尾段）: " + tail()
 	case len(e.Gaps) == 1:

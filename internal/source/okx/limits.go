@@ -11,6 +11,7 @@ import (
 // 每个值都是恰等允许、多一拒绝。
 type Limits struct {
 	// RequestTimeout 是每次尝试的总预算，覆盖 DNS、连接、握手、响应头与正文。
+	// RequestTimeout 是每次尝试的总预算，须大于 0（为 0 时每次尝试立即超时）。
 	RequestTimeout time.Duration
 	// MaxBodyBytes 是单个响应的上限。
 	MaxBodyBytes int64

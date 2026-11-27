@@ -61,7 +61,9 @@ func TestPositionalArgsRejected(t *testing.T) {
 	if code := runValidate(&bytes.Buffer{}, &bytes.Buffer{}, []string{"--dataset", dir, "extra"}); code != 2 {
 		t.Fatalf("validate 位置参数应退 2, got %d", code)
 	}
-	if code := runFetch(&bytes.Buffer{}, &bytes.Buffer{}, []string{"--source", "okx", "--from", "2025-01-01T00:00:00Z", "--to", "2025-01-01T01:00:00Z", "--out", dir, "extra"}); code != 2 {
+	// --base-url 写在位置参数之前：位置参数之后的参数不会被解析；校验一旦被打破，请求也只会发往回环地址的 1 号端口。
+	if code := runFetch(&bytes.Buffer{}, &bytes.Buffer{}, []string{"--source", "okx", "--from", "2025-01-01T00:00:00Z", "--to", "2025-01-01T01:00:00Z",
+		"--out", dir, "--base-url", "https://127.0.0.1:1", "extra"}); code != 2 {
 		t.Fatalf("fetch 位置参数应退 2, got %d", code)
 	}
 }

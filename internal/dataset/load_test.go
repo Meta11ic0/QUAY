@@ -206,6 +206,80 @@ func TestLoadMetadataViolations(t *testing.T) {
 	}
 }
 
+func TestLoadOKXRestMetadata(t *testing.T) {
+	okxMetadata := func(m *Metadata) {
+		m.Source = SourceOKXRest
+		m.Market = "SPOT"
+		m.DuplicatesIgnored = 1
+		m.UnconfirmedSkipped = 2
+	}
+	if _, err := Load(buildDataset(t, nil, okxMetadata)); err != nil {
+		t.Fatalf("合法 okx-rest 数据集应通过：%v", err)
+	}
+
+	for _, tc := range []struct {
+		field, want string
+		mutate      func(*Metadata)
+	}{
+		{"market", "SPOT", func(m *Metadata) { m.Market = "fixture-spot" }},
+		{"instrument", "BTC-USDT", func(m *Metadata) { m.Instrument = "ETH-USDT" }},
+		{"base_unit", "BTC", func(m *Metadata) { m.BaseUnit = "SHARE" }},
+		{"quote_unit", "USDT", func(m *Metadata) { m.QuoteUnit = "SIM" }},
+		{"time_mode", "historical-close", func(m *Metadata) { m.TimeMode = TimeModeRecorded }},
+		{"gap_policy", "dense", func(m *Metadata) { m.GapPolicy = GapPolicySparse }},
+	} {
+		t.Run(tc.field, func(t *testing.T) {
+			dir := buildDataset(t, nil, func(m *Metadata) {
+				okxMetadata(m)
+				tc.mutate(m)
+			})
+			_, err := Load(dir)
+			var input *InputError
+			want := "dataset.json: " + tc.field + ": okx-rest 数据集须为 \"" + tc.want + "\""
+			if !errors.As(err, &input) || !strings.HasPrefix(err.Error(), want) {
+				t.Errorf("应由元数据校验拒绝错误的 %s，得到 %v", tc.field, err)
+			}
+		})
+	}
+}
+
+func TestLoadVoyageMetadata(t *testing.T) {
+	voyageMetadata := func(m *Metadata) {
+		m.Source = SourceVoyageREST
+		m.Market = "one-piece-dev"
+		m.Instrument = "D14001F4649BOP"
+		m.BaseUnit = "SHARE"
+		m.QuoteUnit = "SIM"
+		m.GapPolicy = GapPolicySparse
+	}
+	if _, err := Load(buildDataset(t, nil, voyageMetadata)); err != nil {
+		t.Fatalf("合法 voyagefeed-rest 数据集应通过: %v", err)
+	}
+	for _, tc := range []struct {
+		field  string
+		mutate func(*Metadata)
+	}{
+		{"market", func(m *Metadata) { m.Market = "" }},
+		{"instrument", func(m *Metadata) { m.Instrument = " " }},
+		{"base_unit", func(m *Metadata) { m.BaseUnit = "BTC" }},
+		{"quote_unit", func(m *Metadata) { m.QuoteUnit = "USDT" }},
+		{"time_mode", func(m *Metadata) { m.TimeMode = TimeModeRecorded }},
+		{"gap_policy", func(m *Metadata) { m.GapPolicy = GapPolicyDense }},
+	} {
+		t.Run(tc.field, func(t *testing.T) {
+			dir := buildDataset(t, nil, func(m *Metadata) {
+				voyageMetadata(m)
+				tc.mutate(m)
+			})
+			_, err := Load(dir)
+			var input *InputError
+			if !errors.As(err, &input) || !strings.HasPrefix(err.Error(), "dataset.json: "+tc.field+": voyagefeed-rest") {
+				t.Errorf("应由元数据校验拒绝错误的 %s: %v", tc.field, err)
+			}
+		})
+	}
+}
+
 func TestLoadMalformedMetadata(t *testing.T) {
 	base := filepath.Join(t.TempDir(), "ds")
 	if err := CreateSample(base); err != nil {

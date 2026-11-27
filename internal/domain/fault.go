@@ -90,6 +90,8 @@ const (
 	ReasonDataConflict = "data_conflict"
 	// ReasonDataGap 是区间内有缺根。
 	ReasonDataGap = "data_gap"
+	// ReasonDataWindow 是请求区间超过上游模拟时钟的范围。
+	ReasonDataWindow = "data_window"
 
 	// 本地类，退出 4。
 	// ReasonOutWrite 是建输出目录之后的写入失败：建不了 raw/、写文件、存证、删文件。
@@ -115,6 +117,7 @@ var FailureReasonText = map[string]string{
 	ReasonDataBadRow:             "上游数据的一行不符合契约",
 	ReasonDataConflict:           "同一根 K 线有两个不同的版本",
 	ReasonDataGap:                "上游数据缺分钟",
+	ReasonDataWindow:             "窗口超出模拟时钟",
 	ReasonOutWrite:               "本地写入失败",
 }
 

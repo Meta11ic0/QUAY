@@ -1,0 +1,204 @@
+=== 用法·okx 用了 http
+quay fetch: --base-url "http://127.0.0.1" 无效：--source okx 要求 https，请改为 https://127.0.0.1
+运行 'quay fetch --help' 查看用法。
+=== 用法·带用户信息
+quay fetch: --base-url 无效（值为 29 个字符，不回显）：不得带用户名或密码，请改为 https://127.0.0.1
+运行 'quay fetch --help' 查看用法。
+=== 用法·端口是 0
+quay fetch: --base-url "https://127.0.0.1" 无效：端口须在 1 至 65535 之间（不带前导零），或不写；请改为 https://127.0.0.1
+运行 'quay fetch --help' 查看用法。
+=== 用法·端口是 65536
+quay fetch: --base-url "https://127.0.0.1" 无效：端口须在 1 至 65535 之间（不带前导零），或不写；请改为 https://127.0.0.1
+运行 'quay fetch --help' 查看用法。
+=== 用法·端口是 70000
+quay fetch: --base-url "https://127.0.0.1" 无效：端口须在 1 至 65535 之间（不带前导零），或不写；请改为 https://127.0.0.1
+运行 'quay fetch --help' 查看用法。
+=== 用法·端口不是数字
+quay fetch: --base-url "https://127.0.0.1" 无效：端口须在 1 至 65535 之间（不带前导零），或不写；请改为 https://127.0.0.1
+运行 'quay fetch --help' 查看用法。
+=== 用法·端口为空
+quay fetch: --base-url "https://127.0.0.1" 无效：端口须在 1 至 65535 之间（不带前导零），或不写；请改为 https://127.0.0.1
+运行 'quay fetch --help' 查看用法。
+=== 用法·端口带前导零
+quay fetch: --base-url "https://127.0.0.1" 无效：端口须在 1 至 65535 之间（不带前导零），或不写；请改为 https://127.0.0.1
+运行 'quay fetch --help' 查看用法。
+=== 用法·主机里多一个冒号
+quay fetch: --base-url "https://127.0.0.1" 无效：端口须在 1 至 65535 之间（不带前导零），或不写；请改为 https://127.0.0.1
+运行 'quay fetch --help' 查看用法。
+=== 用法·没有双斜杠
+quay fetch: --base-url "https://127.0.0.1" 无效：须写成 https://主机 的形式（漏了 //），请改为 https://127.0.0.1
+运行 'quay fetch --help' 查看用法。
+=== 用法·路径是双斜杠
+quay fetch: --base-url 无效：只能有协议与主机（可带端口），不得带路径；路径由 quay 追加，请改为 https://127.0.0.1
+运行 'quay fetch --help' 查看用法。
+=== 用法·带路径
+quay fetch: --base-url 无效：只能有协议与主机（可带端口），不得带路径；路径由 quay 追加，请改为 https://127.0.0.1
+运行 'quay fetch --help' 查看用法。
+=== 用法·带查询
+quay fetch: --base-url 无效：只能有协议与主机（可带端口），不得带查询；请改为 https://127.0.0.1
+运行 'quay fetch --help' 查看用法。
+=== 用法·末尾单独的问号
+quay fetch: --base-url 无效：只能有协议与主机（可带端口），不得带查询；请改为 https://127.0.0.1
+运行 'quay fetch --help' 查看用法。
+=== 用法·带片段
+quay fetch: --base-url 无效：只能有协议与主机（可带端口），不得带片段；请改为 https://127.0.0.1
+运行 'quay fetch --help' 查看用法。
+=== 用法·缺少主机名
+quay fetch: --base-url "https://:443" 无效：缺少主机名
+运行 'quay fetch --help' 查看用法。
+=== 用法·协议不是 https
+quay fetch: --base-url "ftp://127.0.0.1" 无效：须以 https:// 开头（如 https://openapi.okx.com）
+运行 'quay fetch --help' 查看用法。
+=== 用法·没有写协议
+quay fetch: --base-url "127.0.0.1" 无效：须以 https:// 开头，请改为 https://127.0.0.1
+运行 'quay fetch --help' 查看用法。
+=== 用法·IPv6 的端口不是数字
+quay fetch: --base-url "https://[::1]" 无效：端口须在 1 至 65535 之间（不带前导零），或不写；请改为 https://[::1]
+运行 'quay fetch --help' 查看用法。
+=== 用法·IPv6 的端口越界
+quay fetch: --base-url "https://[::1]" 无效：端口须在 1 至 65535 之间（不带前导零），或不写；请改为 https://[::1]
+运行 'quay fetch --help' 查看用法。
+=== 用法·IPv6 的端口为空
+quay fetch: --base-url "https://[::1]" 无效：端口须在 1 至 65535 之间（不带前导零），或不写；请改为 https://[::1]
+运行 'quay fetch --help' 查看用法。
+=== 用法·查询里有 @
+quay fetch: --base-url 无效：只能有协议与主机（可带端口），不得带查询；请改为 https://127.0.0.1
+运行 'quay fetch --help' 查看用法。
+=== 用法·片段里有 @
+quay fetch: --base-url 无效：只能有协议与主机（可带端口），不得带片段；请改为 https://127.0.0.1
+运行 'quay fetch --help' 查看用法。
+=== 用法·路径里有 @
+quay fetch: --base-url 无效：只能有协议与主机（可带端口），不得带路径；路径由 quay 追加，请改为 https://127.0.0.1
+运行 'quay fetch --help' 查看用法。
+=== 用法·百分号编码的用户信息
+quay fetch: --base-url 无效（值为 33 个字符，不回显）：不得带用户名或密码，请改为 https://127.0.0.1
+运行 'quay fetch --help' 查看用法。
+=== 用法·漏了双斜杠且带编码的用户信息
+quay fetch: --base-url 无效（值为 31 个字符，不回显）：不得带用户名或密码，请改为 https://127.0.0.1
+运行 'quay fetch --help' 查看用法。
+=== 用法·值末尾有换行
+quay fetch: --base-url 无效（值为 22 个字符，不回显）：不得带用户名或密码，请改为 https://openapi.okx.com
+运行 'quay fetch --help' 查看用法。
+=== 用法·主机里有换行
+quay fetch: --base-url 无效（值为 17 个字符，不回显）：主机名里只允许字母、数字、点、连字符、下划线与 IP 地址
+运行 'quay fetch --help' 查看用法。
+=== 用法·主机里有双向覆盖字符
+quay fetch: --base-url 无效（值为 15 个字符，不回显）：主机名里只允许字母、数字、点、连字符、下划线与 IP 地址
+运行 'quay fetch --help' 查看用法。
+=== 用法·超长的主机名
+quay fetch: --base-url 无效（值为 70008 个字符，不回显）：主机名过长（至多 253 个字符）
+运行 'quay fetch --help' 查看用法。
+=== 用法·用户信息写在协议的位置
+quay fetch: --base-url "127.0.0.1" 无效：须以 https:// 开头，请改为 https://127.0.0.1
+运行 'quay fetch --help' 查看用法。
+=== 用法·令牌写在协议的位置
+quay fetch: --base-url "127.0.0.1" 无效：须以 https:// 开头，请改为 https://127.0.0.1
+运行 'quay fetch --help' 查看用法。
+=== 用法·口令写在协议的位置
+quay fetch: --base-url "127.0.0.1" 无效：须以 https:// 开头，请改为 https://127.0.0.1
+运行 'quay fetch --help' 查看用法。
+=== 用法·协议里有双向覆盖字符
+quay fetch: --base-url "127.0.0.1" 无效：须以 https:// 开头，请改为 https://127.0.0.1
+运行 'quay fetch --help' 查看用法。
+=== 用法·协议写了两次
+quay fetch: --base-url 无效（值为 25 个字符，不回显）：协议只能写一次，请改为 https://127.0.0.1
+运行 'quay fetch --help' 查看用法。
+=== 用法·主机里只有右方括号
+quay fetch: --base-url 无效（值为 9 个字符，不回显）：主机名里只允许字母、数字、点、连字符、下划线与 IP 地址
+运行 'quay fetch --help' 查看用法。
+=== 用法·主机里夹着右方括号
+quay fetch: --base-url 无效（值为 11 个字符，不回显）：主机名里只允许字母、数字、点、连字符、下划线与 IP 地址
+运行 'quay fetch --help' 查看用法。
+=== 用法·右方括号之后还有端口
+quay fetch: --base-url 无效（值为 17 个字符，不回显）：主机名里只允许字母、数字、点、连字符、下划线与 IP 地址
+运行 'quay fetch --help' 查看用法。
+=== 用法·漏了双斜杠且方括号不成对
+quay fetch: --base-url 无效（值为 14 个字符，不回显）：主机名里只允许字母、数字、点、连字符、下划线与 IP 地址
+运行 'quay fetch --help' 查看用法。
+=== 用法·没写协议且方括号不成对
+quay fetch: --base-url 无效（值为 8 个字符，不回显）：主机名里只允许字母、数字、点、连字符、下划线与 IP 地址
+运行 'quay fetch --help' 查看用法。
+=== 用法·用户信息里有斜杠
+quay fetch: --base-url 无效（值为 29 个字符，不回显）：不得带用户名或密码，请改为 https://openapi.okx.com
+运行 'quay fetch --help' 查看用法。
+=== 用法·漏写了 @
+quay fetch: --base-url "https://user" 无效：端口须在 1 至 65535 之间（不带前导零），或不写；请改为 https://user
+运行 'quay fetch --help' 查看用法。
+=== 用法·http 加带前导零的端口
+quay fetch: --base-url "http://127.0.0.1" 无效：--source okx 要求 https，请改为 https://127.0.0.1
+运行 'quay fetch --help' 查看用法。
+=== 用法·带用户信息且端口不是数字
+quay fetch: --base-url 无效（值为 25 个字符，不回显）：不得带用户名或密码，请改为 https://127.0.0.1
+运行 'quay fetch --help' 查看用法。
+=== 用法·漏了双斜杠且端口不是数字
+quay fetch: --base-url "https://127.0.0.1" 无效：端口须在 1 至 65535 之间（不带前导零），或不写；请改为 https://127.0.0.1
+运行 'quay fetch --help' 查看用法。
+=== 用法·漏了双斜杠且带用户信息
+quay fetch: --base-url 无效（值为 27 个字符，不回显）：不得带用户名或密码，请改为 https://127.0.0.1
+运行 'quay fetch --help' 查看用法。
+=== 用法·端口越界且路径里有 @
+quay fetch: --base-url "https://127.0.0.1" 无效：端口须在 1 至 65535 之间（不带前导零），或不写；请改为 https://127.0.0.1
+运行 'quay fetch --help' 查看用法。
+=== 用法·端口不是数字且路径里有 @
+quay fetch: --base-url "https://127.0.0.1" 无效：端口须在 1 至 65535 之间（不带前导零），或不写；请改为 https://127.0.0.1
+运行 'quay fetch --help' 查看用法。
+=== 用法·带非法 UTF-8 字节
+quay fetch: --base-url 无效（值为 9 个字符，不回显）：须以 https:// 开头（如 https://openapi.okx.com）
+运行 'quay fetch --help' 查看用法。
+=== 用法·主机段带非法 UTF-8 字节
+quay fetch: --base-url 无效（值为 12 个字符，不回显）：不得带用户名或密码，请改为 https://openapi.okx.com
+运行 'quay fetch --help' 查看用法。
+=== 用法·协议段有两个非法 UTF-8 字节
+quay fetch: --base-url 无效（值为 10 个字符，不回显）：须以 https:// 开头（如 https://openapi.okx.com）
+运行 'quay fetch --help' 查看用法。
+=== 用法·反斜杠之后的 @
+quay fetch: --base-url 无效（值为 26 个字符，不回显）：主机名里只允许字母、数字、点、连字符、下划线与 IP 地址
+运行 'quay fetch --help' 查看用法。
+=== 用法·--from 早于 1970
+quay fetch: --from 0001-01-01T00:00:00Z 早于 1970-01-01T00:00:00Z；时刻不得早于该下限
+运行 'quay fetch --help' 查看用法。
+=== 用法·--from 在 1969 年
+quay fetch: --from 1969-12-31T23:59:00Z 早于 1970-01-01T00:00:00Z；时刻不得早于该下限
+运行 'quay fetch --help' 查看用法。
+=== 用法·范围超过 31 天
+quay fetch: 时间范围 2025-01-01T00:00:00Z 至 2025-02-01T00:01:00Z 共 31 天 1 分钟，超过单次下载上限 31 天；请把 --from 改到不早于 2025-01-01T00:01:00Z
+运行 'quay fetch --help' 查看用法。
+=== 用法·--from 不早于 --to
+quay fetch: --from 须早于 --to
+运行 'quay fetch --help' 查看用法。
+=== 用法·时刻格式不对
+quay fetch: --from 不是有效的 RFC3339 时间（示例 2025-01-01T00:00:00Z）: "2025-01-01"
+运行 'quay fetch --help' 查看用法。
+=== 用法·时刻不对齐分钟
+quay fetch: --from 须对齐分钟（秒与更小单位为零）: 2025-01-01T00:00:30Z
+运行 'quay fetch --help' 查看用法。
+=== 用法·缺少 --source
+quay fetch: 缺少必填参数 --source（okx 或 voyagefeed）
+运行 'quay fetch --help' 查看用法。
+=== 用法·--source 取值不对
+quay fetch: --source 须为 okx 或 voyagefeed，得到 "okex"
+运行 'quay fetch --help' 查看用法。
+=== 用法·缺少 --out
+quay fetch: 缺少必填参数 --out
+运行 'quay fetch --help' 查看用法。
+=== 用法·okx 不支持 --last
+quay fetch: --source okx 不支持 --last（该参数属于 voyagefeed）
+运行 'quay fetch --help' 查看用法。
+=== 用法·okx 不支持 --market
+quay fetch: --source okx 不支持 --market（该参数属于 voyagefeed）
+运行 'quay fetch --help' 查看用法。
+=== 用法·okx 不支持 --instrument
+quay fetch: okx 源固定拉取 BTC-USDT，不接受 --instrument
+运行 'quay fetch --help' 查看用法。
+=== 用法·缺少 --from
+quay fetch: 缺少必填参数 --from
+运行 'quay fetch --help' 查看用法。
+=== 用法·缺少 --to
+quay fetch: 缺少必填参数 --to
+运行 'quay fetch --help' 查看用法。
+=== 用法·多了位置参数
+quay fetch: 未知的参数 "extra"
+运行 'quay fetch --help' 查看用法。
+=== 用法·不认识的参数
+quay fetch: flag provided but not defined: -no-such-flag
+运行 'quay fetch --help' 查看用法。

@@ -188,7 +188,7 @@ func BuildView(in Input) (View, error) {
 				i+1, res.Equity[i].BarOpenTimeMS)
 		}
 	}
-	unit, base := meta.QuoteUnit, meta.BaseUnit
+	base, unit := displayUnits(meta)
 	window := utcSecond(meta.FromMS) + " 至 " + utcSecond(meta.ToMS)
 
 	v := View{Title: fmt.Sprintf("quay %s · %s · %s", reportTitle(in.Command), meta.Instrument, window)}

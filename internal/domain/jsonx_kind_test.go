@@ -17,14 +17,14 @@ import (
 	"time"
 )
 
-// 封闭清单恰是这 18 个码。期望在测试里手写，与 domain 的清单互相覆盖：多一个、少一个都会报出来。
+// 期望由测试独立列出，与 domain 的清单互相覆盖。
 func TestFailureReasonsClosed(t *testing.T) {
 	want := []string{
 		"fixed_point_overflow", "engine_invariant",
 		"upstream_network", "upstream_timeout", "upstream_body_truncated", "upstream_rate_limited",
 		"upstream_http", "upstream_business", "upstream_bad_response", "upstream_rows_over_limit",
 		"upstream_page_stalled", "upstream_empty_page", "upstream_body_too_large", "upstream_budget_exceeded",
-		"data_bad_row", "data_conflict", "data_gap",
+		"data_bad_row", "data_conflict", "data_gap", "data_window",
 		"out_write",
 	}
 	got := make([]string, 0, len(FailureReasonText))
@@ -87,8 +87,8 @@ func TestEveryFailureReasonConstIsExplained(t *testing.T) {
 		}
 		return true
 	})
-	if len(consts) != 18 {
-		t.Fatalf("fault.go 里 Reason 开头的字符串常量应有 18 个，得到 %d: %v", len(consts), consts)
+	if len(consts) != len(FailureReasonText) {
+		t.Fatalf("Reason 常量应和释义数量一致，得到 %d 个常量和 %d 个释义", len(consts), len(FailureReasonText))
 	}
 	seen := map[string]bool{}
 	for name, value := range consts {

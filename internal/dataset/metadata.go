@@ -2,6 +2,7 @@ package dataset
 
 import (
 	"fmt"
+	"strings"
 
 	"example.com/quay/internal/domain"
 )
@@ -89,6 +90,40 @@ func (m Metadata) validateEnums() error {
 			}[field]
 			if got != want {
 				return fmt.Errorf("dataset.json: %s: fixture 数据集须为 %q，得到 %q", field, want, got)
+			}
+		}
+	}
+	if m.Source == SourceOKXRest {
+		for _, f := range []struct{ field, got, want string }{
+			{"market", m.Market, "SPOT"},
+			{"instrument", m.Instrument, "BTC-USDT"},
+			{"base_unit", m.BaseUnit, "BTC"},
+			{"quote_unit", m.QuoteUnit, "USDT"},
+			{"time_mode", m.TimeMode, TimeModeHistorical},
+			{"gap_policy", m.GapPolicy, GapPolicyDense},
+		} {
+			if f.got != f.want {
+				return fmt.Errorf("dataset.json: %s: okx-rest 数据集须为 %q，得到 %q", f.field, f.want, f.got)
+			}
+		}
+	}
+	if m.Source == SourceVoyageREST {
+		for _, f := range []struct{ field, value string }{
+			{"market", m.Market},
+			{"instrument", m.Instrument},
+		} {
+			if strings.TrimSpace(f.value) == "" {
+				return fmt.Errorf("dataset.json: %s: voyagefeed-rest 数据集须为非空文本", f.field)
+			}
+		}
+		for _, f := range []struct{ field, got, want string }{
+			{"base_unit", m.BaseUnit, "SHARE"},
+			{"quote_unit", m.QuoteUnit, "SIM"},
+			{"time_mode", m.TimeMode, TimeModeHistorical},
+			{"gap_policy", m.GapPolicy, GapPolicySparse},
+		} {
+			if f.got != f.want {
+				return fmt.Errorf("dataset.json: %s: voyagefeed-rest 数据集须为 %q，得到 %q", f.field, f.want, f.got)
 			}
 		}
 	}

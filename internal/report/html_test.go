@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"example.com/quay/internal/dataset"
 	"example.com/quay/internal/domain"
 )
 
@@ -212,6 +213,51 @@ func TestRenderInjectionProbe(t *testing.T) {
 	assertLexical(t, html)
 	if !strings.Contains(string(html), "&lt;script&gt;") {
 		t.Errorf("探针应被转义后原样显示")
+	}
+}
+
+func TestRenderVoyageFeedUnits(t *testing.T) {
+	meta := goldenMeta()
+	meta.Source, meta.Market, meta.Instrument = dataset.SourceVoyageREST, "one-piece-dev", "D14001F4649BOP"
+	meta.BaseUnit, meta.QuoteUnit, meta.GapPolicy = "SHARE", "SIM", dataset.GapPolicySparse
+	settings := strings.NewReplacer(
+		`"long_target_base": "0.01000000"`, `"long_target_base": "1.00000000"`,
+		`"max_position_base": "0.01000000"`, `"max_position_base": "1.00000000"`,
+		`"0.00000001"`, `"1.00000000"`,
+	).Replace(smaSettings)
+	in := runInput(t, settings, meta, goldenBars(t), nil)
+	if len(in.Result.Fills) != 1 {
+		t.Fatalf("应有一笔模拟成交，得到 %d 笔", len(in.Result.Fills))
+	}
+	files, _, err := in.Files()
+	if err != nil {
+		t.Fatal(err)
+	}
+	contents := make(map[string]string, len(files))
+	for _, file := range files {
+		contents[file.Name] = string(file.Data)
+	}
+	html := contents["report.html"]
+	for _, want := range []string{
+		"市场 one-piece-dev", "价格（模拟币）", "净值（模拟币）", "初始现金 1000.00000000 模拟币",
+		"数量（股）", "成交价（模拟币）", "数量 1.00000000 股", "数量 股，金额 模拟币",
+	} {
+		if !strings.Contains(html, want) {
+			t.Errorf("报告缺少 %q", want)
+		}
+	}
+	for _, code := range []string{"SHARE", "SIM", "BTC", "USDT"} {
+		if strings.Contains(html, code) {
+			t.Errorf("报告应使用中文单位，出现了 %q", code)
+		}
+	}
+	for _, want := range []string{`"base_unit": "SHARE"`, `"quote_unit": "SIM"`} {
+		if !strings.Contains(contents["run.json"], want) {
+			t.Errorf("run.json 未保留 %s", want)
+		}
+	}
+	if strings.Contains(contents["fills.csv"], "股") || strings.Contains(contents["fills.csv"], "模拟币") {
+		t.Error("账本不得混入报告单位文本")
 	}
 }
 
