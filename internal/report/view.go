@@ -12,18 +12,22 @@ import (
 
 // Input 是生成一次运行的全部输出所需的输入。
 type Input struct {
-	Command    string // 写入 failure.json 的命令名
-	RunMode    string // run.json 的 run_mode：RunModeReplay 或 RunModeLive
-	Meta       dataset.Metadata
-	Bars       []domain.Candle // 已处理的 K 线，升序
-	Gaps       []dataset.Gap   // 由 dataset.Gaps 按同一区间算出，图与数据质量共用
-	Config     *engine.Config
-	Result     engine.Result
-	SignalsSHA string // 外部信号文件原始字节的指纹，没有文件时为空串
-	ConfigSHA  string // 配置文件原始字节的指纹
-	AppVersion string
-	StopReason string
-	Failure    *domain.Fault // 失败运行：写 failure.json、不写 report.html
+	Command         string // 写入 failure.json 的命令名
+	RunMode         string // run.json 的 run_mode：RunModeReplay 或 RunModeLive
+	Meta            dataset.Metadata
+	Bars            []domain.Candle // 已处理的 K 线，升序
+	Gaps            []dataset.Gap   // 由 dataset.Gaps 按同一区间算出，图与数据质量共用
+	Config          *engine.Config
+	Result          engine.Result
+	SignalsSHA      string // 外部信号文件原始字节的指纹，没有文件时为空串
+	ConfigSHA       string // 配置文件原始字节的指纹
+	AppVersion      string
+	StopReason      string
+	Failure         *domain.Fault
+	FailureExitCode int
+	CaptureStatus   string
+	CaptureStop     string
+	Stream          *StreamDoc
 }
 
 // Files 渲染一次运行的全部输出：前六个文件按发布顺序返回，收尾标记 summary.json 单独返回。
@@ -67,6 +71,7 @@ func (in Input) Files() (files []File, last File, err error) {
 		ConfigSHA256:  in.ConfigSHA,
 		Dataset:       DatasetDocOf(in.Meta),
 		Config:        cfgJSON,
+		CaptureStatus: in.CaptureStatus, CaptureStop: in.CaptureStop, Stream: in.Stream,
 	})
 	if err != nil {
 		return nil, File{}, err
@@ -79,12 +84,17 @@ func (in Input) Files() (files []File, last File, err error) {
 		{Name: "equity.csv", Data: EquityCSV(in.Result.Equity)},
 	}
 	if in.Failure != nil {
-		fj, err := domain.FailureJSON(in.Failure, in.Command, in.Meta.Source, in.Failure.ExitCode())
+		exitCode := in.FailureExitCode
+		if exitCode == 0 {
+			exitCode = in.Failure.ExitCode()
+		}
+		fj, err := domain.FailureJSON(in.Failure, in.Command, in.Meta.Source, exitCode)
 		if err != nil {
 			return nil, File{}, err
 		}
 		files = append(files, File{Name: "failure.json", Data: fj})
-	} else {
+	}
+	if in.Failure == nil || (in.RunMode == RunModeLive && len(in.Bars) > 0) {
 		html, err := in.HTML()
 		if err != nil {
 			return nil, File{}, err
@@ -202,6 +212,12 @@ func BuildView(in Input) (View, error) {
 		"成交 全部为模拟账户成交，不是实盘下单",
 		"状态 " + Explain(statusText, status),
 	}
+	if in.CaptureStatus != "" {
+		v.Parts = append(v.Parts, "录制回放 "+Explain(captureStatusText, in.CaptureStatus))
+		if in.CaptureStop != "" {
+			v.Parts = append(v.Parts, "录制终止原因 "+in.CaptureStop)
+		}
+	}
 	s := res.Summary
 	v.Numbers = []Number{
 		{Label: "期末净值", Value: s.FinalEquity.String(), Unit: unit},
@@ -218,6 +234,12 @@ func BuildView(in Input) (View, error) {
 	v.Quality = qualityOf(in, v.Charts[0].Sampled, v.Charts[1].Kept)
 	v.Method = methodNotes(cfg, base, unit)
 	return v, nil
+}
+
+var captureStatusText = map[string]string{
+	dataset.CaptureCompleted:   "已完成",
+	dataset.CaptureInterrupted: "已中断并保存",
+	dataset.CaptureRecovered:   "已恢复连续前缀",
 }
 
 // chartHint 是图表上方的提示行，按本次运行实际提供的悬浮来写：价格图能不能悬浮 K 线、

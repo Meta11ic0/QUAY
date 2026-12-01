@@ -4,11 +4,13 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"strconv"
 	"strings"
 	"time"
@@ -354,12 +356,12 @@ func runBacktest(stdout, stderr io.Writer, args []string) int {
 	fs := newQuietFlagSet("backtest")
 	out := fs.String("out", "", "输出目录（必填），独占创建，父目录须先存在；写入 run.json、signals.csv、orders.csv、fills.csv、equity.csv、report.html、summary.json")
 	dir := fs.String("dataset", "", "输入数据集目录（与 --capture 二选一；使用时须给 --config）")
-	capture := fs.String("capture", "", "实时录制会话的 capture 目录（本版本尚未实现，计划 S6；与 --dataset 二选一）")
-	config := fs.String("config", "", "settings.json 配置文件路径（--dataset 方式必填）")
+	capture := fs.String("capture", "", "实时录制会话的 capture 目录（与 --dataset 二选一，只运行内置策略）")
+	config := fs.String("config", "", "settings.json 配置文件路径（--dataset 必填，回放默认取父目录 run.json）")
 	signals := fs.String("signals", "", "外部目标仓位 CSV 路径（mode=signals 时必填，mode=strategy 时不得提供）；输入表头为 source,id,market,instrument,event_time_ms,available_at_ms,target_base")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
-			writeCommandUsage(stdout, "backtest", "对数据集运行回测，输出逐笔明细、运行记录与离线 HTML 报告。", fs)
+			writeCommandUsage(stdout, "backtest", "对数据集或实时录制运行回测，输出逐笔明细、运行记录与离线 HTML 报告。", fs)
 			return 0
 		}
 		fmt.Fprintf(stderr, "quay backtest: %v\n运行 'quay backtest --help' 查看用法。\n", err)
@@ -384,14 +386,18 @@ func runBacktest(stdout, stderr io.Writer, args []string) int {
 	if *dir != "" && *config == "" {
 		return fail("使用 --dataset 时缺少必填参数 --config")
 	}
+	var line string
+	var err error
 	if *capture != "" {
-		// 录制回放计划在 S6 实现；这里不读文件、不建目录。
-		fmt.Fprintln(stderr, "quay backtest: not implemented yet (--capture replay planned in S6; use --dataset)")
-		return 4
+		if *signals != "" {
+			return fail("使用 --capture 时不得提供 --signals")
+		}
+		line, err = replayCapture(*capture, *config, *out, outdir.OSFS{})
+	} else {
+		line, err = runBacktestWith(backtestInput{
+			out: *out, datasetDir: *dir, configPath: *config, signalsPath: *signals, fs: outdir.OSFS{},
+		})
 	}
-	line, err := runBacktestWith(backtestInput{
-		out: *out, datasetDir: *dir, configPath: *config, signalsPath: *signals, fs: outdir.OSFS{},
-	})
 	if err != nil {
 		backtestFailure(stderr, err)
 		return domain.ExitCodeOf(err)
@@ -405,7 +411,7 @@ func runPaper(stdout, stderr io.Writer, args []string) int {
 	config := fs.String("config", "", "settings.json 配置文件路径（必填，只运行 BTC-USDT 的内置策略）")
 	out := fs.String("out", "", "输出目录（必填），独占创建，父目录须先存在")
 	maxBars := fs.Int("max-bars", 0, "收到并处理的确认 K 线数量上限（默认 0 表示不限制，须为 0 或正整数）")
-	fs.String("ws-url", "wss://ws.okx.com/ws/v5/business", "OKX WebSocket 端点（完整 wss 地址）")
+	ws := fs.String("ws-url", okx.DefaultWSURL, "OKX WebSocket 端点（完整 wss 地址）")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			writeCommandUsage(stdout, "paper", "连接 OKX 实时行情进行模拟交易并录制可回放会话。", fs)
@@ -430,6 +436,24 @@ func runPaper(stdout, stderr io.Writer, args []string) int {
 	if *maxBars < 0 {
 		return fail("--max-bars 须为 0 或正整数，得到 %d", *maxBars)
 	}
-	fmt.Fprintln(stderr, "quay paper: not implemented yet (planned in S6)")
-	return 4
+	endpoint, fault := okx.ParseWSURL(*ws)
+	if fault != nil {
+		return fail("%s", fault.Message)
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	line, err := (paperInput{
+		out: *out, configPath: *config, fs: outdir.OSFS{},
+		stream: okx.LiveInput{URL: endpoint.String(), MaxBars: *maxBars, Now: clock.NewReal().Now, Timer: clock.NewTimer},
+	}).run(ctx)
+	if err != nil {
+		if paperCanceled(err) {
+			fmt.Fprintln(stderr, "quay paper: 用户中断实时会话，录制目录 "+*out)
+			return 130
+		}
+		fmt.Fprintf(stderr, "quay paper: %v\n", err)
+		return domain.ExitCodeOf(err)
+	}
+	fmt.Fprintln(stdout, line)
+	return 0
 }

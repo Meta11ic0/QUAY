@@ -95,11 +95,13 @@ const (
 
 	// 本地类，退出 4。
 	// ReasonOutWrite 是建输出目录之后的写入失败：建不了 raw/、写文件、存证、删文件。
-	ReasonOutWrite = "out_write"
+	ReasonOutWrite        = "out_write"
+	ReasonUserInterrupted = "user_interrupted"
 )
 
 // FailureReasonText 是封闭清单里每个原因码的中文释义；IsFailureReason 以它的键为准。
 var FailureReasonText = map[string]string{
+	ReasonUserInterrupted:        "用户中断",
 	ReasonFixedPointOverflow:     "账本金额超出 8 位定点范围",
 	ReasonEngineInvariant:        "引擎内部的不变量被破坏",
 	ReasonUpstreamNetwork:        "上游网络错误（没有拿到响应头）",

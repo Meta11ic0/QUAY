@@ -40,6 +40,7 @@ type Engine struct {
 	cfg   *Config
 	strat strategy.Strategy
 	win   Window
+	live  bool
 
 	// rows 在 signals 模式下与输入信号逐条对齐（Result 非空者已在加载期判定），
 	// 在 strategy 模式下按发出顺序追加。
@@ -102,6 +103,18 @@ func New(cfg *Config, strat strategy.Strategy, win Window, signals []domain.Sign
 	}, nil
 }
 
+// NewLive starts a dense strategy session at its first accepted minute.
+func NewLive(cfg *Config, openMS int64) (*Engine, error) {
+	if cfg == nil || cfg.Mode != ModeStrategy {
+		return nil, internalFault("实时会话须使用 strategy 配置")
+	}
+	e, err := New(cfg, cfg.Strategy, Window{FromMS: openMS, ToMS: openMS + domain.BarMs}, nil)
+	if err == nil {
+		e.live = true
+	}
+	return e, err
+}
+
 // OnBar 处理一根已确认 K 线，顺序固定为设计书 5.1 的五步。
 // 返回错误后引擎进入失败态，之后不得再喂入 K 线、收尾或取结果。
 func (e *Engine) OnBar(c domain.Candle) error {
@@ -114,6 +127,9 @@ func (e *Engine) OnBar(c domain.Candle) error {
 	if err := e.onBar(c); err != nil {
 		e.failed = true
 		return e.locate(err, c)
+	}
+	if e.live {
+		e.win.ToMS = c.CloseTimeMS
 	}
 	return nil
 }

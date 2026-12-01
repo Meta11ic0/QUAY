@@ -817,7 +817,7 @@ func TestFetchDuplicateDoesNotHideGap(t *testing.T) {
 
 // ---- K04：封闭 ----
 //
-// 矩阵里的原因码都在 domain 的封闭清单里；除 fixed_point_overflow（由引擎层用例守住）和 data_window（VoyageFeed 的模拟时钟）之外，
+// 矩阵里的原因码都在 domain 的封闭清单里；除 fixed_point_overflow（由引擎层用例守住）、data_window（VoyageFeed 的模拟时钟）和 user_interrupted（实时录制）之外，
 // 清单里每个码在矩阵里至少有一例；没有重名。
 func TestFetchReasonClosure(t *testing.T) {
 	seen, names := map[string]bool{}, map[string]bool{}
@@ -832,7 +832,7 @@ func TestFetchReasonClosure(t *testing.T) {
 		seen[c.reason] = true
 	}
 	for reason := range domain.FailureReasonText {
-		if !seen[reason] && reason != domain.ReasonFixedPointOverflow && reason != domain.ReasonDataWindow {
+		if !seen[reason] && reason != domain.ReasonFixedPointOverflow && reason != domain.ReasonDataWindow && reason != domain.ReasonUserInterrupted {
 			t.Errorf("原因码 %s 在失败矩阵里没有用例", reason)
 		}
 	}

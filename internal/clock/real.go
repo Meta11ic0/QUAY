@@ -16,3 +16,16 @@ func (real) Now() time.Time { return time.Now() }
 
 // Sleep 真的等待 d。
 func (real) Sleep(d time.Duration) { time.Sleep(d) }
+
+// Timer 提供可停止的单次定时器，由长期连接注入以测试等待边界。
+type Timer interface {
+	Done() <-chan time.Time
+	Stop() bool
+}
+
+type realTimer struct{ *time.Timer }
+
+func (t realTimer) Done() <-chan time.Time { return t.C }
+
+// NewTimer 启动使用单调时钟的定时器。
+func NewTimer(d time.Duration) Timer { return realTimer{time.NewTimer(d)} }

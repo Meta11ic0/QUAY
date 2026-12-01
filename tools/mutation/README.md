@@ -191,18 +191,24 @@ quay_mutation_result="$PWD/tools/mutation/all-results-s4.tsv"
 
 python3 -B "$quay_mutation_dir/runner/run_all.py" --list
 python3 -B "$quay_mutation_dir/runner/run_all.py" --src "$quay_mutation_dir/src" --check-edits
-unshare -Urn --map-current-user sh -ec '
-    ip link set lo up
-    cd "$1/src"
-    export GOFLAGS=-buildvcs=false
-    export GOCACHE="$1/go-cache"
-    GOTOOLCHAIN=local go build ./...
-    GOTOOLCHAIN=local go vet ./...
-    GOTOOLCHAIN=local go test -count=1 ./...
-    python3 -B "$1/runner/run_all.py" --src "$1/src" --check --jobs 4
-    python3 -B "$1/runner/run_all.py" --src "$1/src" --jobs 4 --out "$2"
-' sh "$quay_mutation_dir" "$quay_mutation_result"
+cp -a tools/mutation/run_limited.sh "$quay_mutation_dir/runner/"
+quay_mutation_cache="$quay_mutation_dir/go-cache"
+GOCACHE="$quay_mutation_cache" sh "$quay_mutation_dir/runner/run_limited.sh" \
+    --src "$quay_mutation_dir/src" --out "$quay_mutation_result"
 ```
+
+运行器只在实测具有独立 cgroup 限额的 scope 中执行构建和测试。默认单路，
+Go 使用 `-p=1`、`GOMAXPROCS=2`，整组内存上限 2 GiB、swap 为 0、最多 128 个任务。
+资源终止和超时停止调度，逐项 TSV 替换保留已完成项。已有结果时普通启动会拒绝覆盖。续跑时使用同一冻结快照、选择器和输出，
+追加 `--resume`。TSV 同级的 `<文件名>.checkpoint/` 保留执行身份和每次尝试。
+TSV 即使尚未生成，也会从已提交的尝试重建。资源失败、超时和其它未结项再次执行，
+旧尝试保留。选择不同编号，或修改源码、定义和 Go 环境时，使用新输出路径。
+
+~~~bash
+sh "$quay_mutation_dir/runner/run_limited.sh" --src "$quay_mutation_dir/src" --only S4-J23,S4-J24 --out "$quay_mutation_dir/selected.tsv"
+sh "$quay_mutation_dir/runner/run_limited.sh" --src "$quay_mutation_dir/src" --only S4-J23,S4-J24 --out "$quay_mutation_dir/selected.tsv" --resume
+~~~
+
 
 `--check-edits` 只校验原串，也可以直接指向项目根目录。`--check` 会构建、运行 vet，正式全量会再次检查未变异的基线。全量完成后逐条核对存活项，以及偶发、无法定位、超时或编译失败的条目，按相同源码快照和编号重跑确认。局部重跑产出单独的 TSV，避免覆盖全量结果。比较两次结果时核对状态和失败用例集合，耗时按每次实测记录。
 

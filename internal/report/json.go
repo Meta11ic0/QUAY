@@ -69,6 +69,16 @@ type RunDoc struct {
 	ConfigSHA256  string          `json:"config_sha256"`
 	Dataset       DatasetDoc      `json:"dataset"`
 	Config        json.RawMessage `json:"config"`
+	CaptureStatus string          `json:"capture_status,omitempty"`
+	CaptureStop   string          `json:"stop_reason,omitempty"`
+	Stream        *StreamDoc      `json:"stream,omitempty"`
+}
+
+// StreamDoc counts text messages excluded from the simulated ledger.
+type StreamDoc struct {
+	BeforeAck   int `json:"frames_before_subscription"`
+	OtherStream int `json:"frames_other_stream"`
+	Pongs       int `json:"pongs"`
 }
 
 // DatasetDoc 是 run.json 里的数据集子对象，各键逐键等于 dataset.json 的值。

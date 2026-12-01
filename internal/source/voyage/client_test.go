@@ -188,6 +188,7 @@ func TestDownloadFaultsKeepEvidence(t *testing.T) {
 		{name: "段内同键冲突", to: to, body: pageAt("8", row, rowAt(from, true, "9")), reason: domain.ReasonDataConflict, location: strconv.FormatInt(from, 10), seq: "8", code: 2, attempts: 2},
 		{name: "整数股换算溢出", to: to, body: pageAt("9", rowAt(from, true, "92233720369")), reason: domain.ReasonDataBadRow, location: "request 2 row 1", seq: "9", code: 2, attempts: 2},
 		{name: "非法单位类型", to: to, body: pageAt("9", strings.Replace(row, `"volume":"7"`, `"volume":7`, 1)), reason: domain.ReasonDataBadRow, location: "request 2 row 1", seq: "9", code: 2, attempts: 2},
+		{name: "确认字段为 null", to: to, body: pageAt("9", strings.Replace(row, `"complete":true`, `"complete":null`, 1)), reason: domain.ReasonUpstreamBadResponse, location: "request 2", code: 3, attempts: 2},
 		{name: "非法时间戳", to: to, body: pageAt("9", strings.Replace(row, when(from), "2025-01-01T04:01:00.0001Z", 1)), reason: domain.ReasonDataBadRow, location: "request 2 row 1", seq: "9", code: 2, attempts: 2},
 		{name: "缺少 as_of_seq", to: to, body: `{"items":[]}`, reason: domain.ReasonUpstreamBadResponse, location: "request 2", code: 3, attempts: 2},
 	}

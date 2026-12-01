@@ -1357,7 +1357,7 @@ def _add_s4_mutations() -> None:
         "恰 200 次允许、第 201 次不发。")
 
     _add("S4-R10", MAIN_AGENT, "S4 下载循环", "首个请求之前也节流", [(
-        CLIENT, "\tif d.lastStart.IsZero() {\n\t\treturn 0\n\t}\n\treturn max(d.in.Limits.MinInterval", "\treturn max(d.in.Limits.MinInterval")],
+        CLIENT, "\tif d.lastStart.IsZero() {\n\t\treturn 0\n\t}\n\treturn max(d.in.Limits.MinInterval", "\tif d.lastStart.IsZero() {\n\t\treturn d.in.Limits.MinInterval\n\t}\n\treturn max(d.in.Limits.MinInterval")],
         "首个请求前不睡。")
 
     _add("S4-R11", MAIN_AGENT, "S4 下载循环", "覆盖 from 之后继续翻页", [(
@@ -1575,8 +1575,8 @@ def _add_s4_mutations() -> None:
         "row k 的 k 从 1 起，与说明一致。")
 
     _add("S4-J23", MAIN_AGENT, "S4 JSON 与行", "深度上限被去掉", [(
-        JSONX, "const MaxJSONDepth = 32", "const MaxJSONDepth = 1 << 30")],
-        "32 层通过、33 层被拒；耗时用例的上界也会失败。")
+        JSONX, "const MaxJSONDepth = 32", "const MaxJSONDepth = 64")],
+        "把拒绝边界推到 64，固定的 33 层夹具即可检出，无须放大输入。")
 
     _add("S4-J24", MAIN_AGENT, "S4 JSON 与行", "深度上限差一", [(
         JSONX, "const MaxJSONDepth = 32", "const MaxJSONDepth = 33")],
@@ -1604,7 +1604,7 @@ def _add_s4_mutations() -> None:
 
     _add("S4-J29", MAIN_AGENT, "S4 JSON 与行", "片段的字节上限被去掉", [(
         TEXT, "\tif len(s) <= max {\n\t\treturn s\n\t}\n\tcut := max - len(ellipsis)\n\tif cut < 0 {\n\t\treturn \"\"\n\t}\n",
-        "\tif len(s) <= max || max > 100 {\n\t\treturn s\n\t}\n\tcut := max - len(ellipsis)\n\tif cut < 0 {\n\t\treturn \"\"\n\t}")],
+        "\tif len(s) <= max || max > 100 {\n\t\treturn s\n\t}\n\tcut := max - len(ellipsis)\n\tif cut < 0 {\n\t\treturn \"\"\n\t}\n")],
         "进入 message 的单个片段不超过 256 字节，整条不超过 1024 字节（上限都是三位数，这个写法让截断永不发生）。")
 
     _add("S4-J30", MAIN_AGENT, "S4 JSON 与行", "Content-Encoding 的比较区分大小写", [(
@@ -1837,26 +1837,29 @@ def _add_s4_mutations() -> None:
         "两者逐字相同。")
 
     _add("S4-O8", MAIN_AGENT, "S4 证据与消息", "failure.json 的 exit_code 写错", [(
-        FETCH, "domain.FailureJSON(fault, \"fetch\", dataset.SourceOKXRest, domain.ExitCodeOf(err))",
-        "domain.FailureJSON(fault, \"fetch\", dataset.SourceOKXRest, 3)")],
+        FETCH, "domain.FailureJSON(fault, \"fetch\", source, domain.ExitCodeOf(err))",
+        "domain.FailureJSON(fault, \"fetch\", source, 3)")],
         "exit_code 等于进程退出码：数据类是 2、本地类是 4。")
 
     _add("S4-O9", MAIN_AGENT, "S4 证据与消息", "failure.json 的 command 写错", [(
-        FETCH, "domain.FailureJSON(fault, \"fetch\", dataset.SourceOKXRest, domain.ExitCodeOf(err))",
-        "domain.FailureJSON(fault, \"quay\", dataset.SourceOKXRest, domain.ExitCodeOf(err))")],
+        FETCH, "domain.FailureJSON(fault, \"fetch\", source, domain.ExitCodeOf(err))",
+        "domain.FailureJSON(fault, \"quay\", source, domain.ExitCodeOf(err))")],
         "command 是 fetch。")
 
-    STATS = "stats := fmt.Sprintf(\"raw/ 共 %d 次请求、%d 字节，已取得 %d 根\", f.res.Attempts, f.rec.Bytes(), len(f.res.Bars))"
+    STATS = "stats := fmt.Sprintf(\"raw/ 共 %d 次请求、%d 字节，已取得 %d 根\", f.progress.attempts, f.rec.Bytes(), f.progress.bars)"
     _add("S4-O10", MAIN_AGENT, "S4 证据与消息", "第 2 行的请求数写成 meta 的份数", [(
-        FETCH, STATS, STATS.replace("f.res.Attempts, f.rec.Bytes()", "f.rec.Next()-1, f.rec.Bytes()"))],
+        FETCH, STATS, STATS.replace("f.progress.attempts, f.rec.Bytes()", "f.rec.Next()-1, f.rec.Bytes()"))],
         "N 是尝试次数；存证中断那次没有 meta，但有请求。")
 
     _add("S4-O11", MAIN_AGENT, "S4 证据与消息", "第 2 行的字节数不含 meta", [(
-        FETCH, STATS, STATS.replace("f.rec.Bytes()", "f.res.BodyBytes"))],
+        FETCH, "type fetchProgress struct {", "type fetchProgress struct {\n\tbodyBytes int64"), (
+        FETCH, "f.progress = fetchProgress{attempts: res.Attempts", "f.progress = fetchProgress{bodyBytes: res.BodyBytes, attempts: res.Attempts"), (
+        FETCH, STATS, "\t\tbodyBytes := f.rec.Bytes()\n\t\tif f.source == \"\" || f.source == dataset.SourceOKXRest {\n"
+        "\t\t\tbodyBytes = f.progress.bodyBytes\n\t\t}\n\t\t" + STATS.replace("f.rec.Bytes()", "bodyBytes"))],
         "X 是 raw/ 的合计大小（含 meta）。")
 
     _add("S4-O12", MAIN_AGENT, "S4 证据与消息", "第 2 行的根数写成请求数", [(
-        FETCH, STATS, STATS.replace("len(f.res.Bars))", "f.res.Attempts)"))],
+        FETCH, STATS, STATS.replace("f.progress.bars)", "f.progress.attempts)"))],
         "M 是已取得的根数。")
 
     _add("S4-O13", MAIN_AGENT, "S4 证据与消息", "存证中断时第 2 行仍用标准句", [(
@@ -2127,9 +2130,7 @@ def _add_s4_mutations() -> None:
         (REPORT_JSON, "import (\n\t\"encoding/json\"\n\t\"fmt\"\n\n\t\"example.com/quay/internal/dataset\"\n",
          "import (\n\t\"bytes\"\n\t\"encoding/json\"\n\t\"fmt\"\n\n\t\"example.com/quay/internal/dataset\"\n"),
         (REPORT_JSON, "func SummaryJSON(doc SummaryDoc) ([]byte, error) { return domain.EncodeJSON(doc) }\n",
-         L("\t_ = \"encoding/json\"",
-           "",
-           "func SummaryJSON(doc SummaryDoc) ([]byte, error) {",
+         L("func SummaryJSON(doc SummaryDoc) ([]byte, error) {",
            "\traw, err := domain.EncodeJSON(doc)",
            "\tif err != nil {",
            "\t\treturn nil, err",

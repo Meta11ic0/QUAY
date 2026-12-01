@@ -694,7 +694,7 @@ func TestFetchNoLegacyErrorTypes(t *testing.T) {
 				t.Fatal(err)
 			}
 			for _, legacy := range []string{"InputError", "IOError"} {
-				if strings.Contains(string(raw), legacy) {
+				if regexp.MustCompile(`` + legacy + ``).Match(raw) {
 					t.Errorf("%s/%s 出现 %s：fetch 路径的每个失败出口都应是 *domain.Fault", dir, name, legacy)
 				}
 			}

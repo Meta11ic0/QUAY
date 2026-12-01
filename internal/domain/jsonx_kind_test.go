@@ -25,7 +25,7 @@ func TestFailureReasonsClosed(t *testing.T) {
 		"upstream_http", "upstream_business", "upstream_bad_response", "upstream_rows_over_limit",
 		"upstream_page_stalled", "upstream_empty_page", "upstream_body_too_large", "upstream_budget_exceeded",
 		"data_bad_row", "data_conflict", "data_gap", "data_window",
-		"out_write",
+		"out_write", "user_interrupted",
 	}
 	got := make([]string, 0, len(FailureReasonText))
 	for code, text := range FailureReasonText {
@@ -154,6 +154,9 @@ func finishesWithin(t *testing.T, limit time.Duration, what string, f func() err
 	}
 }
 
+// 测试输入按公开契约生成，变异实现中的常量不能改变夹具大小。
+const contractJSONDepth = 32
+
 // nest 生成 depth 层容器的嵌套，最里面是 inner。
 func nest(depth int, open, close, inner string) string {
 	return strings.Repeat(open, depth) + inner + strings.Repeat(close, depth)
@@ -169,12 +172,12 @@ func TestWalkStrictDepthCap(t *testing.T) {
 		{"最里层为空的数组", "[", "]", ""},
 	}
 	for _, s := range shapes {
-		ok := nest(MaxJSONDepth, s.open, s.close, s.inner)
+		ok := nest(contractJSONDepth, s.open, s.close, s.inner)
 		if err := WalkStrict([]byte(ok), nil); err != nil {
 			t.Errorf("%s：32 层应通过: %v", s.name, err)
 		}
 		for _, inner := range []string{s.inner, "", "1"} {
-			err := WalkStrict([]byte(nest(MaxJSONDepth+1, s.open, s.close, inner)), nil)
+			err := WalkStrict([]byte(nest(contractJSONDepth+1, s.open, s.close, inner)), nil)
 			var je *JSONError
 			if !errors.As(err, &je) || je.Kind != JSONTooDeep || je.Message != "嵌套超过 32 层" {
 				t.Errorf("%s：33 层（最里层 %q）应报嵌套过深，得到 %v", s.name, inner, err)
@@ -201,10 +204,10 @@ func TestWalkStrictDepthCap(t *testing.T) {
 		}
 		return b.String()
 	}
-	if err := WalkStrict([]byte(mixed(MaxJSONDepth)), nil); err != nil {
+	if err := WalkStrict([]byte(mixed(contractJSONDepth)), nil); err != nil {
 		t.Errorf("混合 32 层应通过: %v", err)
 	}
-	if err := WalkStrict([]byte(mixed(MaxJSONDepth+1)), nil); !isKind(err, JSONTooDeep) {
+	if err := WalkStrict([]byte(mixed(contractJSONDepth+1)), nil); !isKind(err, JSONTooDeep) {
 		t.Errorf("混合 33 层应报嵌套过深: %v", err)
 	}
 	// 浅的合法输入照常通过；顶层的标量深度为 0。
@@ -223,7 +226,7 @@ func TestWalkStrictDepthCap(t *testing.T) {
 // 这是硬性顺序——上限被去掉时，直接喂 8 MiB 会一直分配到内存耗尽，看门狗拦不住已经在跑的纯函数。
 // 用截止时间判定，不先量耗时再比较；输入的构造放在计时之外。
 func TestWalkStrictBracketInputBounded(t *testing.T) {
-	if err := WalkStrict(bytes.Repeat([]byte("["), MaxJSONDepth+1), nil); !isKind(err, JSONTooDeep) {
+	if err := WalkStrict(bytes.Repeat([]byte("["), contractJSONDepth+1), nil); !isKind(err, JSONTooDeep) {
 		t.Fatalf("前置条件不成立：33 层应被拒，得到 %v", err)
 	}
 	raw := bytes.Repeat([]byte("["), 8<<20)
@@ -248,7 +251,7 @@ func TestWalkStrictWideInputsTerminate(t *testing.T) {
 		}},
 		{"每层键长 65536", func() []byte {
 			key := strings.Repeat("k", 65536)
-			return []byte(strings.Repeat(`{"`+key+`":`, MaxJSONDepth) + "0" + strings.Repeat("}", MaxJSONDepth))
+			return []byte(strings.Repeat(`{"`+key+`":`, contractJSONDepth) + "0" + strings.Repeat("}", contractJSONDepth))
 		}},
 		{"顶层 25 万个键", func() []byte {
 			var b strings.Builder

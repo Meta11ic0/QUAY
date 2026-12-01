@@ -13,7 +13,13 @@ import (
 
 // 本文件是显示用的文本换算与枚举释义。全部由整数与字符串运算得到，不经浮点数。
 
-func utcSecond(ms int64) string { return time.UnixMilli(ms).UTC().Format("2006-01-02T15:04:05Z") }
+func utcSecond(ms int64) string {
+	t := time.UnixMilli(ms).UTC()
+	if ms%1000 != 0 {
+		return t.Format("2006-01-02T15:04:05.000Z")
+	}
+	return t.Format("2006-01-02T15:04:05Z")
+}
 
 func displayUnits(meta dataset.Metadata) (base, quote string) {
 	if meta.Source == dataset.SourceVoyageREST {

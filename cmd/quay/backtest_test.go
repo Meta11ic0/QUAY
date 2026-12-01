@@ -501,9 +501,9 @@ func TestBacktestNegativeMatrix(t *testing.T) {
 		negCase{"输出目录的父目录不存在", func(t *testing.T, w *ws) []string {
 			return []string{"--dataset", w.data, "--config", goldenSMASettings, "--out", filepath.Join(w.root, "no", "o")}
 		}, 4, false, []string{"父目录不存在", "请先创建父目录"}, false},
-		negCase{"--capture 存根", func(t *testing.T, w *ws) []string {
+		negCase{"--capture 路径不存在", func(t *testing.T, w *ws) []string {
 			return []string{"--capture", filepath.Join(w.root, "cap"), "--out", filepath.Join(w.root, "o")}
-		}, 4, false, []string{"not implemented yet (--capture replay planned in S6; use --dataset)"}, false},
+		}, 2, false, []string{"--capture", "start.json: 文件不存在"}, false},
 	)
 	for _, c := range cases {
 		t.Run(c.desc, func(t *testing.T) {
@@ -704,7 +704,7 @@ func TestBacktestTruncatedComparison(t *testing.T) {
 	}
 }
 
-// help：去掉「由后续版本检查」，写明七个输出文件与报告、7 列输入表头，标注 --capture 计划 S6。
+// help：去掉「由后续版本检查」，写明七个输出文件与报告、7 列输入表头，明确录制回放的默认配置。
 func TestBacktestHelp(t *testing.T) {
 	var out, errb bytes.Buffer
 	if code := runBacktest(&out, &errb, []string{"--help"}); code != 0 || errb.Len() != 0 {
@@ -712,7 +712,7 @@ func TestBacktestHelp(t *testing.T) {
 	}
 	for _, s := range []string{"run.json", "signals.csv", "orders.csv", "fills.csv", "equity.csv", "report.html", "summary.json",
 		"HTML 报告",
-		"source,id,market,instrument,event_time_ms,available_at_ms,target_base", "计划 S6",
+		"source,id,market,instrument,event_time_ms,available_at_ms,target_base", "回放默认取父目录 run.json",
 		"mode=strategy 时不得提供"} {
 		if !strings.Contains(out.String(), s) {
 			t.Errorf("help 应含 %q:\n%s", s, out.String())

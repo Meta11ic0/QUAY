@@ -17,11 +17,12 @@ import (
 
 // backtestInput 是 flag 契约校验之后的一次回测所需的全部输入。
 type backtestInput struct {
-	out         string
-	datasetDir  string
-	configPath  string
-	signalsPath string
-	fs          outdir.FS // 写输出目录的文件操作，测试可注入
+	out                        string
+	datasetDir                 string
+	configPath                 string
+	signalsPath                string
+	captureStatus, captureStop string
+	fs                         outdir.FS // 写输出目录的文件操作，测试可注入
 }
 
 // flagged 把某一输入对应的错误与命令行参数关联，输出时套用「--<flag> <路径>: 原因」模板。
@@ -139,6 +140,10 @@ func runBacktestWith(in backtestInput) (string, error) {
 // runEngine 跑完一次回测。出错时一并返回出错 K 线的下标：在 OnBar 里出错时是那根的下标，
 // 其余阶段（构造、收尾、取结果）出错时为 -1。
 func runEngine(cfg *engine.Config, strat strategy.Strategy, win engine.Window, bars []domain.Candle, rows []domain.Signal) (engine.Result, int, error) {
+	return runEngineWithStop(cfg, strat, win, bars, rows, engine.StopCompleted)
+}
+
+func runEngineWithStop(cfg *engine.Config, strat strategy.Strategy, win engine.Window, bars []domain.Candle, rows []domain.Signal, stop engine.StopKind) (engine.Result, int, error) {
 	eng, err := engine.New(cfg, strat, win, rows)
 	if err != nil {
 		return engine.Result{}, -1, err
@@ -148,7 +153,7 @@ func runEngine(cfg *engine.Config, strat strategy.Strategy, win engine.Window, b
 			return engine.Result{}, i, err
 		}
 	}
-	if err := eng.Finish(engine.StopCompleted); err != nil {
+	if err := eng.Finish(stop); err != nil {
 		return engine.Result{}, -1, err
 	}
 	res, err := eng.Result()
@@ -187,7 +192,7 @@ func (in backtestInput) failedRun(err error, failedAt int, ds *dataset.Dataset, 
 		Command: "backtest", RunMode: report.RunModeReplay,
 		Meta: ds.Meta, Bars: ds.Bars[:failedAt], Config: cfg, Result: ledger,
 		SignalsSHA: signalsSHA, ConfigSHA: dataset.SHA256Hex(cfgRaw),
-		AppVersion: appVersion, StopReason: report.StopInternalError, Failure: f,
+		AppVersion: appVersion, StopReason: report.StopInternalError, Failure: f, CaptureStatus: in.captureStatus, CaptureStop: in.captureStop,
 	}).Files()
 	if rerr != nil {
 		// 重放后的账本渲染不出失败输出：退回只有 stderr。
