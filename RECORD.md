@@ -3292,3 +3292,103 @@ S4-J29 异常复核。运行输出保留在 `out/s4-resume.WqhTqt/runner/logs/S4
 本次并入文档时再次召集三席只读讨论。开发席建议在 S4-5 下列子步骤，保留 R0 实测状态，先可达性再基线与受限复跑；产品和测试席本轮因服务用量上限未能返回意见。本次采用此前三席两轮技术共识与开发席本轮整合意见，文档整合属于部分复核，产品和测试席本轮复核待补齐。未把本轮写成三席新共识。
 
 实际核对 accepted.tsv 和 results.tsv 共 351 项，339 killed、6 survived、5 invalid、1 error。正式批跑于 12:58:24 结束，退出 1。PLAN 接手点已纠正，并加入 S4-5a 至 S4-5g、证据关系、资源约束及关闭条件。本次只写 PLAN 与 RECORD，未执行变异或产品验收。git diff --check 退出 0。
+
+### S4-5 接手核查、硬限额的环境障碍与执行前方案（2026-12-03 16:16；北京时间）
+
+**接手核查**。工作区干净，HEAD `6b6a370`；当前接手点是 S4-5 十项异常收尾。核对 `out/s4-resume.WqhTqt/accepted.tsv`（236 项）与 `results.tsv`（115 项）：339 killed、6 survived（TS-T2、S4-J5、S4-T18、S4-T28、S4-O10、S4-O20）、5 invalid（S4-T17、T36、O13、O30、U16）、1 error（S4-J29），与 PLAN 一致。被变异的十个产品文件在冻结快照 `out/s4-resume.WqhTqt/src` 与工作区之间逐字节相同；工作区多出的是 S5、S6 的文件与依赖，以及 S6 对 `fetch_test.go`、`fetch_k03_test.go` 的 2 行、4 行改动。
+
+**记录订正**。`tools/mutation/mutations.py` 里 S4-J29 的替换串已经补了末尾换行（12-01 12:01 写入，随 `6b6a370` 提交），与批跑时的冻结副本只差这一处；`run_all.py` 与冻结副本只差文档字符串。上一节所说 J29 的定义修正已经做完，只差复跑取证，本节把它与其余九项一起跑。
+
+**可观察边界**（只读核实，并读了 Go 1.25.14 的 `time` 与 `net/http` 源码）：
+
+- S4-T18：`http.ParseTime` 先用 `http.TimeFormat`，它的布局里是字面的 `GMT`，不查本机时区；只有 RFC850 的 `MST` 会经 `local.lookupName`，按本机时区里同名的缩写取偏移。本机时区没有「叫 GMT 而偏移非零」的缩写时，去掉偏移检查与原程序等价，所以首轮存活。`initLocal` 支持 `TZ=<绝对路径>` 读 TZif 文件，测试可以在子进程里自造一个最小 TZif（版本 1、一个时区类型、缩写 GMT、偏移 +05:30）来造这个前提。
+- S4-T28：现有的「429 加 Retry-After 120 秒」走按状态归类的分支（`judge.go` 第 112 行），不受变异影响；缺的是「HTTP 200、业务码 50011、Retry-After 61 秒」，判定表与真实链路两层都没有。
+- S4-O10：原定义改的是完整存证分支的标准句，那里请求数与 meta 份数恒相等。迁到存证中断的那一句（`已发出 %d 次请求`）之后，K03 的三个存证失败用例靠现有断言就能检出，不必补测。
+- S4-U16：`rejectURL` 的回显由校验过的协议、主机、端口拼成；主机为空而端口不合法时（`https://:0`、`https://:`）回显只剩 `https://`，靠 `plainHostText("")` 为假才不回显。现有用例没有这两条输入。
+- S4-O20：`fail()` 的第一步 `internalized` 把「不是内部错误、且（用法类或原因码不在封闭清单）」的 Fault 换成内部错误；走到写 failure.json 的判定处时，`Kind != FaultInternal` 已经蕴含 `IsFailureReason(Reason)`。`fail` 的全部入口是 okx 与 VoyageFeed 两个 fetch 共用的同一个收尾函数；`domain.FailureJSON` 里另有一次同样的校验。去掉判定里的清单检查，生产入口上没有可观察的差别。
+
+**硬限额的环境障碍**。`run_limited.sh`（`systemd-run --user --scope`）建出的 scope 下没有 `memory.max`，运行器的 `require_limits()` 以「未验证硬资源限额」拒绝启动；改用 12-01 的做法（systemd 用户服务启动 `launch.sh`）同样失败。用户管理器日志为 `Failed to add control inotify watch descriptor for control group …: No space left on device`，`app.slice` 的 `cgroup.subtree_control` 是空的。原因是 `fs.inotify.max_user_watches=524288` 已被本用户的别的进程占满：`@colbymchenry/codegraph` 的 node 进程（PID 2603406，今日 09:52 启动）占 410104 个，VS Code Server（PID 2599784）占 113973 个，合计 524077。它们不是本项目的进程，没有动。`sudo` 需要密码，放宽这个限制只能留给用户。直接在已委派的 `user@1000.service` 下建子组时，建组与写限额可行，但把进程移进去返回 `EACCES`：本会话的进程都在根的 `init.scope`，与目标组的共同祖先是 cgroup 根（`root 555`）。
+
+按 PLAN R0-2 允许的另一条路改用容器。本地已有 `golang:1.25.14-bookworm`（镜像 `3b4a11519ad9…`，Go 1.25.14 与宿主同版本，自带 python3 3.11.2），不需要联网。64 MiB 探针：容器进程在 `/system.slice/docker-<id>.scope`（`--cgroupns=host`），读到 `memory.max=67108864`、`memory.swap.max=0`、`pids.max=16`；吃 200 MiB 的子进程退出 137，`memory.events` 的 oom、oom_kill 从 0 增到 1，`memory.peak` 为 64 MiB。运行器 `require_limits()` 的判据原样适用，运行器没有改。新增启动脚本 `run_docker.sh`（目前放在探针目录，评审后进 `tools/mutation/`）：`--network none`、`--cgroupns=host`、`--memory=2g --memory-swap=2g --pids-limit=128`、以当前用户运行，运行器的上一级目录、源码目录、输出目录与 Go 缓存按原路径挂载，`/run/user/<uid>` 挂进来供运行器的 `flock` 锁使用。
+
+**执行前方案（待四席评审）**：
+
+1. 测试补丁，三个文件、六处，只改测试。T18：`internal/wire/wire_test.go` 加 `TestParseRetryAfterNonZeroGMT`，子进程用 `TZ` 指向自造的 TZif，先断言标准库解析出的偏移非零，再断言不采纳，并断言 UTC 缩写仍按差值采用。T28：`history_test.go` 的判定表加一行，`client_test.go` 的真实链路加一段（恰一次请求、零等待，说明含「Retry-After 要求等待 61 秒，超过 60 秒上限；不重试；」）。U16：`history_test.go` 加 `https://:0` 与 `https://:` 两行，消息含「值为 10（9）个字符，不回显」。O10 不补测。
+2. 定义修正，`mutations.py` 六处：T17 改成 `errors.As(err, &cve) && false`；T36 改成 `&tls.Config{}`；O10 迁到存证中断的那一句，说明改为「存证中断时第 2 行的请求数写成 meta 的份数」；O13 改成 `case evidenceFailed && false:`；O30 改成 `if false && s != t.statuses[0]`；U16 改成 `_, _, ok`。每条的 note 写明原故障与修正原因。
+3. O20 登记为等价：在 README 与本记录写明调用路径、不变量与适用范围，不构造生产入口不可达的绕过。
+4. 复跑与合并：新建证据目录 `out/s4-close.XXXXXX`；源码取冻结快照加测试补丁，运行器取 `tools/mutation` 的当前版本加 `run_docker.sh`，定义取当前 `mutations.py` 加六处修正；`--only` 十个编号，九个预期检出，O20 作等价对照；未变异基线必须全绿；逐项留存源码、定义、运行器指纹与 Go 环境（checkpoint 的 `identity.json`）、镜像、boot ID、峰值内存与 OOM 计数。合并以 `accepted.tsv` 的 236 项与 `results.tsv` 的 115 项为底，十项换成新结果，O20 记为等价存活；目标恰 351 个唯一编号，348 killed、3 survived（TS-T2、S4-J5、S4-O20 三个等价），invalid 与 error 为 0。原 TSV、日志与 checkpoint 保留。
+5. 同一份测试补丁落到工作区：三个文件与冻结快照逐字节相同，六处原串在工作区上各恰好出现一次，S6-4 与 S7 的全量测试会跑到它们。
+6. `run_limited.sh` 保留；README 记两个启动器各自的适用情形。
+
+**预演实测**（探针目录 `out/s45-probe.f4JlXT`，硬限额容器，boot `21c4a832-65d3-420f-8267-4e66c41f401b`）。补丁脚本 `patch_tests.py`（`483c59fd271e7ebf…`）、`patch_defs.py`（`6e78a328ee1b17ad…`）、`run_docker.sh`（`a11df7c0e3557aeb…`），定义修正后的 `mutations.py`（`4c55e024ebf55c6c…`）。
+
+- `--check` 十项：gofmt、build、vet 全过，退出 0。
+- 未变异基线（冻结快照加测试补丁）全绿，32.9 秒。
+- 16:05:35 至 16:11:21 十项：killed 9、survived 1（O20），退出 0，312 秒；单项峰值内存 346 至 577 MB，OOM 事件为 0。执行身份：`CGO_ENABLED=1`、`go1.25.14`、`GOFLAGS=-buildvcs=false -p=1`，限额 `memory.max=2147483648`、`memory.swap.max=0`、`pids.max=128`。
+- T28 的首跑只归因到 `TestDownloadRetryAfter`：原因是补测里给 `wantFault` 传了空结果，变异下下载重试后成功，`wantFault` 拼「却成功了」时对空指针取长度而 panic，同包其余测试没有跑。改正为传入真实结果后，16:13 单独复跑 T28 与 O10，基线全绿（34.0 秒），退出 0：T28 由 `TestJudgeStatusMatrix/业务码_50011_加_Retry-After_61_秒`（「结局不符 … retry:true」）与 `TestDownloadRetryAfter` 杀死；O10 由 K03 的 081、082、083 三个存证失败子用例杀死（如「已发出 1 次请求」，实发 2 次）。
+- 各项杀死用例：J29 13 条（`TestCleanText`、`TestClipText` 等）；T17 19 条（`TestJudgeCertErrorByVerified`、`TestDownloadNoRetry` 等）；T18 仅 `TestParseRetryAfterNonZeroGMT`，说明现有用例确实观察不到；T36 215 条，即所有经 TLS 桩的下载；O13、O30 由 `TestFetchFailureMatrix` 等；U16 由 `TestParseBaseURLRejects/https://:0` 与 `https://:`。
+- 探针中改正的另外两处：启动脚本只挂运行器目录时，它的上一级在容器里是 docker 为挂载点自建的 root 目录，输出写不进去；补测的 TZif 构造里往字节切片追加字符串的写法编译不过。
+- 同期机器上有别的会话在跑 VoyageFeed 的 race 测试与集成容器，不是本项目的作业；本预演启动时宿主可用内存约 12 GiB，运行器每条子命令前另查余量。
+
+### S4-5 执行前评审第一轮与方案修订（2026-12-03 17:46；北京时间）
+
+**第一轮**。四席各自独立、只读，实验在各席的 `/tmp/quay-seat-*/` 下。四席一致认为没有阻塞、可以进入复跑，结论都是有条件通过。
+
+- **开发席**：六处定义修正只拆编译与 vet 的障碍，故障保留（在副本上重放六处，gofmt 都不改动；T17 的原串在运行期其实会 panic）。O20 等价成立：`internalized` 与 `fail` 里的 switch 对同一个错误值各取链上第一个 Fault，重建 Fault 的三处都保留 Kind 与 Reason，八个入口都经 `fail`，仓库没有实现 `As` 的错误类型；去掉 `internalized` 的清单分支后用例 090 失败，前提有用例守着。T18 的 TZif 与标准库逐项相符（54 字节）。在 64 MiB 探针容器里复测：docker 的 scope 同样带 `OOMPolicy=continue`、`memory.oom.group=0`，子进程被杀时运行器存活并写回执。条件两条：写明容器与 scope 的两处差别（调度进程也在限额内；运行器被杀或 dockerd 重启时整容器退出 137，在跑的那项没有回执）；启动脚本去掉 `exec`、捕获退出码并提示续跑。建议：T18 补一个在变异下会多等 45 秒的输入；`wantFault` 对空结果判空。
+- **测试席**：T18 必须用 RFC850（`http.TimeFormat` 的 GMT 是字面量），七个时区下 RFC850 的偏移都是 0，只能靠自造 TZif；`-race -count=3 -shuffle=on` 稳定，夹具失效时失败在前提断言上。T28 两层都断言到。U16 的字符数与消息准确，命令层原样打印错误值，包内足够。O10 在 `fetch_k03_test.go` 第 797、805 两处都能检出。历史日志里含 panic 的 8 个编号（C4、QS-Q25、O1、O2、O7、S4-J4、S4-O21、X-failed-at-minus-one），恐慌点都在产品代码。合并算术成立；341 个沿用编号的编辑与 12-01 冻结清单逐条相同；三组源码指纹 `03723527…`、`5300037d…`、`22c83a1a…`。补复核指出 PLAN 的 S4-5g 缺四句（O20 对照、退出码口径、panic 筛查、复用条件与合并办法）。条件五条：正式结果出自新证据目录且运行器、定义与仓库同哈希；十份回执无 panic；O20 仍存活才登记等价；合并表带断言生成；PLAN 补措辞。建议：三处既有的 `wantFault(t, nil, …)` 留到 S7 前，不并入本补丁。
+- **产品席**：补上 12-01 缺席的那一轮，七个子步骤与两轮共识逐条对得上；PLAN 四处要改（J29 已完成、终点数字、复用条件、S4-5f 删去同包探针的提法）。用重建的二进制实跑 `https://:0` 与 `https://:`：退出 2、两行、不建目录，「不回显」有依据（端口位置可能是漏写 @ 的口令）。T28 与 429 是同一处置（`judge.go` 第 112、141 行）。O20 对使用者是退 4、内部错误三行、无 failure.json，由 090 与 `fetch_k03_test.go` 第 886–920 行守着；让 `internalized` 不做转换后 090 报「退出码应是 4: 3」，而 351 项里没有 `internalized` 的专属变异。基址文案两处小瑕留 S7。条件两条：合并表与指纹入库（`out/` 被忽略，11-27 出过结果带不走）；写明断言检出的判据并对九项逐项查日志。README 有四处过时（并行度 4、缺 `resource`、目录表缺启动器、不存在的 `SHA256SUMS`）。
+- **安全席**：容器内读到的限额与宿主上同一 cgroup 逐项一致。`/run/user/<uid>` 整目录可写挂载过宽（里面有用户总线与 VS Code 的套接字，`--network none` 拦不住 unix 域套接字），应改成单文件；缺 `--pull=never`；源码应只读；没有 `--init` 时 PID 1 忽略 SIGTERM，`docker stop` 耗时 10.2 秒且退出码与被 OOM 杀相同。inotify 根因复核：uid 1000 共 524272/524288，未见无需 root 的替代。对 1518 条输入做 U16 原版与变异版的差分，241 条不同，全部只是多回显 `<scheme>://`；但同包直接调 `rejectURL` 时变异会回显 `https://u:s3cret@host`，这道门的本职没有用例守。条件三条：启动脚本四处；整容器退出时留下容器、镜像、起止、boot ID、退出码与死因，峰值改述；加一处同包用例。
+
+**订正上一节**：回执里的 `scope_memory_peak_bytes` 是容器 cgroup 的累计高水位（含页缓存），「单项峰值内存 346 至 577 MB」应读作各项的上界；inotify 的合计应为 524272（其余进程约占 196 个），结论不变。
+
+**席间分歧两处**：
+
+- D1：`client_test.go` 第 432、442、452 行三处既有的 `wantFault(t, nil, …)`。开发席建议改成判空；测试席建议不并入本补丁、留到 S7 前。
+- D2：U16 是否加同包直调 `rejectURL` 的用例。安全席列为阻塞；产品席建议从 PLAN 删去这一提法；测试席视为可选。
+
+**主 Agent 的修订（方案 v2）**。材料在 `out/s45-probe.f4JlXT/v2/`：`patch_tests.py`（`72739c9ec6abcf9e…`）、`patch_defs.py`（`6e78a328ee1b17ad…`）、`patch_notes.py`（`8f0daad97aa39961…`）、`run_docker.sh`（`58a9a6c8abc0484f…`）、`merge_results.py`（`0fc3a362651b6c76…`）。
+
+1. 测试补丁共七处。T18 的子进程用例再加一个输入 `Thursday, 26-Nov-26 03:30:45 GMT`（按 +05:30 折算后与 Date 头差 45 秒，变异下会被采纳并等 45 秒）。T28 的真实链路改成独立用例 `TestDownloadBusinessRateLimitWithTooLongRetryAfter`，经 `runBoth` 在 HTTP/1.1 与 HTTP/2 上各跑一次。U16 在公开入口两行之外，另加同包用例 `TestRejectURLKeepsHostGate`：直接调 `rejectURL`，对带用户信息、空格、路径、查询、空主机、控制字符、没有 `://` 的回显断言不回显，合法主机段照常回显。D1、D2 的处置见下。
+2. 定义六处同前。另加五处说明文字：T17 的标题改成「证书错误识别恒假」，S4-J5 与 S4-O20 的标题加「【等价，存活】」并在备注写明依据。相对冻结清单，编辑变过的恰为七个编号（J29、T17、T36、O10、O13、O30、U16），其余 344 项逐条相同。
+3. 启动脚本：不再 `exec`，捕获退出码，137 与 143 时提示用相同参数加 `--resume`；路径参数与 `GOCACHE` 须为宿主上的绝对路径且上一级存在；`--pull=never`，启动前查本地镜像；源码只读挂载；锁改成单文件 bind（`/run/user/<uid>/quay-mutation.lock`）；`--init` 与 `--security-opt no-new-privileges`；不带 `--rm`，结束后读容器的最终状态再删。不用 `docker events`：这台机器上别的容器的健康检查事件会把缓冲冲掉，几分钟前的终止事件查不回（已实测）。结果文件旁留下 `<结果>.launcher.json`：启动脚本、运行器、清单的 sha256，镜像与镜像内 go、compile、link、gofmt 的 sha256，容器 ID、boot ID、起止时刻、退出码、容器最终状态、参数。
+4. 证据口径：正式结果只取新证据目录的一次完整运行，探针的各份 TSV 不并入；十份回执加基线无 `panic:`、`SIGSEGV`、`fatal error:`，九项的输出里有 `_test.go:行号` 的断言消息，O20 为 survived，OOM 事件为 0，批跑退出 0；运行器与清单的 sha256 等于仓库里的文件，启动脚本的哈希另记。
+5. 合并：`merge_results.py` 带断言生成 `tools/mutation/all-results-s4.tsv` 与同名 identity JSON 并提交。断言含两份旧证据不相交、并集等于清单、十项恰为那十个编号、沿用的 341 项定义逐条相同、三组源码的关系（11-30 的快照与 R0 快照只差 R0-1 的夹具；补丁后的快照与续跑快照只差三个测试文件且只增不删）、十项回执的断言与 panic 筛查、计数 348／3／0／0、存活恰为三个等价条目、每个 killed 有归因、目标已存在不覆盖。表列为原七列加来源、原状态、定义指纹、源码组、等价说明、证据路径。续跑用的运行器与现在的只差文档字符串，按去掉文档字符串的语法树比较。
+6. PLAN、README 与 S7 遗留清单的文字改动，随第二轮一并确认。
+
+**v2 预演**（`out/s45-probe-v2.w4913D`，修订后的补丁、清单与启动脚本，17:38:19 至 17:44:08）：
+
+- `--check` 十项全过。未变异基线全绿，33.0 秒。十项 killed 9、survived 1（O20），运行器退出 0，315 秒；容器正常结束，`oom_killed=false`。执行身份：源码 `8e7a60927ddd5d71…`、运行器 `07407e2a048e6b6d…`、清单 `9a187efd17d40301…`，限额 `memory.max=2147483648`、`memory.swap.max=0`、`pids.max=128`。
+- 十一份回执（十项加基线）逐项核对：`panic:`、`SIGSEGV`、`fatal error:` 均为 0 处，OOM 事件均为 0；九项的输出里各有 2 至 58 行带 `_test.go:行号` 的断言消息。累计峰值 349 至 566 MiB（S4-J29 最低，S4-U16 最高）。
+- 杀死用例：J29 13 条；T17 19 条；T18 仅 `TestParseRetryAfterNonZeroGMT`；T28 为 `TestDownloadBusinessRateLimitWithTooLongRetryAfter`（HTTP1.1、HTTP2）与 `TestJudgeStatusMatrix`；T36 218 条；O10、O13、O30 为 `TestFetchFailureMatrix` 与 `TestDownloadRetryExhausted`；U16 为 `TestRejectURLKeepsHostGate` 与 `TestParseBaseURLRejects/https://:0`、`https://:`。
+- 合并脚本用这批预演数据干跑：恰 351 个唯一编号，killed 348、survived 3；源码组 236 组 234 项、R0 隔离实测 2 项、115 组 105 项、十项 10 项；三组源码指纹 `03723527692a7c74`、`5300037de3f87139`、`8e7a60927ddd5d71`，前两个与测试席独立算的一致。四个反例（目标已存在、改状态、缺回执、清空归因）都被拦下且没有写文件。
+- 宿主与镜像内工具链的 sha256 逐个相同（go、compile、link、gofmt）。
+
+### S4-5 第二轮评审与进度保存（2026-12-03 18:48；北京时间；应用户要求暂停）
+
+**当前状态一句话**：S4-5 的执行前评审做到第二轮，开发席与测试席已确认，产品席与安全席的第二轮已发出、结论待补记；补丁、清单修订、容器启动器与合并脚本已备好并预演通过，**尚未落到工作区**。工作区里产品代码、测试、变异清单、运行器都没动，`bin/quay` 没有重建。
+
+**第二轮（已返回的两席）**：
+
+- **开发席：有条件通过**。C2 已满足（不再 `exec`，捕获退出码，137 与 143 提示续跑；两个退出码的来历已核）；C1 满足于脚本头注释，README 段落待成文。合并脚本独立干跑得 351、348／3，五个反例都被拦下。新发现：只有某条子命令被 OOM 杀、容器照常退出时 `State.OOMKilled` 也为真，它不能当「整容器被杀」的指标，要看退出码与回执。新提三条：启动记录无条件覆盖；合并表的证据路径随参数写法而变；`GOCACHE` 未设时 `set -u` 先报错。**D1 确认**：同意三处既有的 `wantFault(t, nil, …)`（`client_test.go` 第 432、442、452 行）不并入本补丁、列入 S7 遗留清单，改法是 `wantFault` 在 `res == nil` 时直接报「却成功了」，不解引用。条件：脚本两处在正式运行前一次改完；README 写明两处差别与适用范围（源码须无外部依赖）；RECORD 改正峰值数字。
+- **测试席：有条件通过**。第一轮的五条条件逐条满足；十一份回执独立筛查无 panic。**D1 确认**：同开发席。**D2 无异议**（U16 的同包用例）。PLAN 的五句里第 1、5 句确认，第 2、3、4 句改写：第 2 句「逐项退出码不单独留存：回执状态 killed、survived 即 go test 退出非 0、0；批跑退出码取启动记录的 exit_code，应为 0」；第 3 句必须限定在本次复跑的九项，沿用的旧项里 S4-O21、O7、X-failed-at-minus-one 由产品代码崩溃杀死、没有断言行，须单列；第 4 句补「R0-1 改夹具影响到的 J23、J24 已用新夹具重跑」。还缺的检查：TSV 的归因要与回执的 `killed_by` 比对；证据路径要归一；限额、选择器、236 组与 11-30 清单、两份快照的文件集合没有断言；T18 的 45 秒输入排在第一条 `Fatalf` 之后，变异下走不到；T36 的原始输出被截断，panic 筛查只覆盖首尾。
+- **产品席、安全席**：第二轮已于 18:35 前后发出，各要确认自己的阻塞是否落实，并分别确认分歧 D2（U16 是否加同包直调 `rejectURL` 的用例）的收敛提案——加该用例，同时把 PLAN 的 S4-5f 改成区分两个目的：公开入口钉住空主机不回显的退化情形；同包用例守住 `rejectURL` 自身的主机字符集门，只用于守住这道门，不用于任何等价登记。**两席的结论以追加记录为准；没有它们之前不得实施。**
+
+**按第二轮意见做的修订**（指纹为 `out/s45-probe.f4JlXT/v2/` 里的文件，副本已入库到 `tools/mutation/pending-s4-5/`）：
+
+- `run_docker.sh`（`0979bbb3ddc88c03…`）：启动记录不覆盖（同名已存在时另存）；校验与列举模式不写记录，否则先校验再正式运行时正式的那份会被另存；`GOCACHE` 未设时给出友好提示；头注释写明 `oom_killed` 的含义。
+- `merge_results.py`（`c90538737dc1bea1…`）：证据路径归一为相对仓库根的路径，相对与绝对两种参数写法产生的表与 identity 文件逐字节相同；十项与 115 组的归因必须等于回执的 `killed_by`；限额、选择器、基线开关的断言；批跑来源的 234 项与 11-30 批跑时的清单逐条相同，R0 隔离实测的 J23、J24 归「与冻结清单相同」约束（J23 的定义在 R0-1 改过）；11-30 快照与 R0 快照的文件集合相同；三份输入表与各输入文件的 sha256 写进 identity 文件；记明回执只保留输出的首尾、panic 筛查只覆盖这部分。途中改掉两处实现错误（一个循环变量遮蔽了路径函数；对目录输入取指纹）。
+- `patch_tests.py`（`b30005f949eb9c11…`）：T18 的 45 秒输入挪到最前，变异下的失败消息直接显示 `Wait:45s`。
+- `drafts/PLAN-changes.md`、`drafts/README-sections.md`：实施时要落到 PLAN 与 README 的文字，第 2、3、4 句已按测试席的写法。
+
+**修订后的验证**（`out/s45-probe-v3.VJfjwQ`，定稿的启动脚本与补丁）：先跑 `--check`，没有留下启动记录；正式跑基线全绿（34.87 秒），T18 被杀，失败消息为「偏移非零的 GMT 不得采纳（差 45 秒的写法）: {Kind:2 Wait:45s …}」；启动记录的退出码 0、容器正常结束，`launcher_sha256` 等于入库脚本的指纹；之后再用同一输出跑 `--check`，记录未被覆盖。合并脚本加强后干跑：恰 351，348／3；干跑时脚本在探针目录下，证据路径相对的是探针目录，入库后脚本在 `tools/mutation/` 下，路径会相对仓库根，表的指纹因此不同，这是预期内的。
+
+**恢复时的接手步骤**：
+
+1. 读 `PLAN.md` 的「当前接手点」与本节。
+2. 产品席、安全席的第二轮结论若已追加在后面，按结论处理；若会话已丢失而没有结论，重新召集这两席做第二轮确认（分歧 D2 的收敛提案见上），开发席与测试席不必重发。两轮收敛之后才能实施。
+3. 实施：把 `tools/mutation/pending-s4-5/` 的补丁施加到工作区（`patch_tests.py` 对仓库根目录，`patch_defs.py` 与 `patch_notes.py` 对 `tools/mutation/mutations.py`），把 `run_docker.sh` 与 `merge_results.py` 复制到 `tools/mutation/`，删掉待定目录；重建 `bin/quay` 并在工作区跑全量测试（工作区含 S5、S6，S6 的补丁本就待全量复验，失败时要区分来源）；新建证据目录 `out/s4-close.XXXXXX`，源码取 `out/s4-resume.WqhTqt/src` 加补丁，运行器取仓库里的三个文件，先 `--check` 十项，再 `--only` 十个编号正式跑，核对十一份回执；用合并脚本先在证据目录里生成并核对，再生成入库的 `tools/mutation/all-results-s4.tsv` 与同名 identity 文件；按草稿合成 README 与 PLAN；四席按实测复核；PLAN 关闭 S4；提交。
+4. 环境：systemd scope 在本机不可用（用户的 inotify 监视配额被别的进程占满，放宽需要 sudo），用 `run_docker.sh`，须设 `GOCACHE`、路径用绝对路径，本地镜像已在。别的会话可能在跑 VoyageFeed 的测试与容器，重任务错峰。
+
+**S7 遗留清单（本轮新增）**：基址文案两处（空主机加坏端口只报端口、不提缺主机名；`https://:443` 的「缺少主机名」不带「请改为」）；`internalized` 没有专属变异（手工实验会被用例 090 杀死）；`wantFault` 三处既有的写法（见 D1）；`TestFetchUsage` 黄金表可加 `https://:0` 一行（可选）；S7 的重任务会遇到同一 inotify 障碍，隔离方式要提前定（可用同一容器方式，镜像内的 go、compile、link、gofmt 与宿主逐个相同）；351 项只覆盖 S3、S4 代码的冻结快照，S5 适配器与 S6 没有变异。
+
+**材料位置**：入库的 `tools/mutation/pending-s4-5/`（五个脚本、两份草稿与说明）；预演证据在被忽略的 `out/` 下，`out/s45-probe.f4JlXT/`（第一版探针与 `v2/`、合并干跑）、`out/s45-probe-v2.w4913D/`（修订版的十项预演）、`out/s45-probe-v3.VJfjwQ/`（定稿脚本加 T18）。这些结果只算预演，不并入正式证据。
