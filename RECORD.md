@@ -3733,3 +3733,30 @@ E. **资源**：`paper` 进程轻量（一条 WebSocket 连接）；与别的会
 - 开发席的第二轮**没有返回结论**。它在被停止前正在隔离网络里跑一个验证「逐帧发送的桩」稳定性的测试（`/tmp/dev-s64/repo/cmd/quay/dev_r2_test.go`，日志 `r2-perframe-300.log`），实验没有做完，结果不作数。
 - 上一节「第二轮进度」里的「开发席：已发出……结论待返回」自本条起改为「已停止，需重新发出」。恢复时的接手步骤第 2 步相应改为：五席的第二轮里，除产品席已返回之外都要重新召集——开发席重新发出，测试席、安全席、量化席首次发出。
 - 其余状态不变：S6-4 尚未实施，产品代码、测试、工具与二进制都没有动，没有连接线上端点。
+
+### 补记：推送状态与换地方继续时要带走的东西（2026-12-04 18:44；北京时间）
+
+- **推送状态**：远端 `origin`（`git@github.com:Meta11ic0/QUAY.git`）的 `main` 在 12-04 18:37 更新到 `3de4de8`——本地远端跟踪引用的 reflog 记为「update by push」，是用户推送的；主 Agent 没有执行过推送。本条所在的提交在其后，尚未推送。
+- **不在 git 里、只在本地的东西**（`out/` 与 `bin/` 被 `.gitignore` 忽略）。在别处克隆之后，下面的证据需要一并带到，否则本记录引用的路径对不上：
+
+| 路径 | 大小 | 用途 |
+| --- | --- | --- |
+| `out/s6-live.C4H1yQ/` | 44 KB | 11-30 的真实录制样本；S6-4 离线验收用它做恢复前缀的实证 |
+| `out/s64-review-refs/` | 308 KB | 五位评审席的参考实现（22 个文件） |
+| `out/s4-close.suVHbH/` | 16 MB | S4-5 定点复跑的正式证据 |
+| `out/s4-resume.WqhTqt/` | 5.8 MB | 11-30 批跑沿用的 236 项与 12-01 续跑的 115 项的证据 |
+| `out/r0-isolation.5Tsiv2/` | 1.8 MB | R0-2 隔离实测的证据 |
+| `out/s4-mutation.incYVr/`（不含 `go-cache/`） | — | 11-30 批跑的证据；`go-cache/` 有 9.8 GB，不必带 |
+| `out/s5-live.Cwbtin/` | 12 MB | S5 容器对照的证据 |
+| `out/s45-probe.*` | 约 11 MB | 12-03、12-04 的预演目录 |
+
+  `out/` 整个 9.9 GB，排除 `go-cache` 之后是 77 MB。打包与恢复（都在仓库根执行）：
+
+  ```bash
+  tar czf ~/quay-out-20261204.tgz --exclude='out/s4-mutation.incYVr/go-cache' out
+  tar xzf ~/quay-out-20261204.tgz
+  ```
+
+  `bin/quay` 重新构建即可：`GOTOOLCHAIN=local GOFLAGS=-buildvcs=false go build -o bin/quay ./cmd/quay`，得到的是本记录里的 `6122174fd5a17f2d…`（源码自 S4 关闭后没有改动）。
+- **环境**：Go 1.25.14（`GOTOOLCHAIN=local`，PATH 里有 `/usr/local/go/bin`）；线上验收要能访问 OKX（本机经 `https_proxy=http://127.0.0.1:7890`）；S7 的重任务需要 docker 镜像 `golang:1.25.14-bookworm` 或可用的 systemd scope；`/tmp` 下的评审产物重启会丢。
+- **评审代理不随会话走**：恢复时除产品席外，四席的第二轮都要重新召集（见前两节）。
