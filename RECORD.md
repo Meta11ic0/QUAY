@@ -3594,3 +3594,135 @@ S4-J29 异常复核。运行输出保留在 `out/s4-resume.WqhTqt/runner/logs/S4
 - 含空白的路径在真实 docker 下的表现没有测（S7 遗留第 10 条）。
 
 **下一步**：S6-4（S6 最终离线与线上验收）。S7 的待办以上一节末尾的合并版遗留清单为准。
+
+### S6-4 接手核查与执行前方案（2026-12-04 13:00–14:30；北京时间；待五席第一轮）
+
+**接手核查**：
+
+- **记录缺口**：S6 在本记录里只有 11-30 10:45 的「S6 恢复评审」（两轮共识，S6-1 协议、S6-2 录制、S6-3 摘要与恢复、S6-4 验收的分工）。S6-1 至 S6-3 的实施**没有留下记录节**。实现在提交 `6b6a370`（12-01 18:37，「保存 S6 录制回放实现与 S4 受限验收进度」）里：`internal/source/okx/live.go`（363 行）与 `live_packet.go`、`internal/dataset/capture.go`（416 行）、`cmd/quay/paper.go`（211 行）与 `capture.go`（97 行）、`engine.NewLive`、`clock/real.go`，以及报告、fault 与若干既有测试的配套改动；测试是 `live_test.go`（323 行）、`capture_test.go`（145 行）、`paper_test.go`（153 行）。当时的离线日志 `out/s6-offline.log`（11-30 14:57）末尾是 FAIL（`internal/source/okx`），`out/s6-offline-repeat.log`（15:08）只有 223 字节，修复过程无从查考。12-04 的工作区全量离线测试（隔离网络）13 个包全绿，其中包含这些测试。
+- **线上证据**只有 `out/s6-live.C4H1yQ/`（11-30 15:09–15:12）：二进制 `f77f0fe4bb143972…`（不是现在的 `6122174fd5a17f2d…`）；`paper/` 下只有 `run.json`、`capture/start.json`、`capture/raw/000001–000003.json` 与三行的 `capture/bars.csv`（开盘 1796022540000 起，价格 6 万 USDT 上下），没有 `capture/dataset.json`、`summary.json` 与账本——进程没有正常收尾。这正是 DESIGN 7.3 所说的「强制终止留下 start.json、run.json 和 CSV 但没有清单」的真实样本。
+- **环境**：`ws.okx.com` 可解析，经当前 shell 的代理访问 `www.okx.com` 返回 HTTP 302（0.42 秒）；`coder/websocket` 的拨号走 `http.DefaultClient`，会读取代理环境变量。线上端点在评审期间不连接，只在正式验收时由主 Agent 连一次。
+- **现有测试对 S6-4 清单的初步映射**（待测试席核对）：
+
+| S6-4 清单项 | 现有用例 | 初步判断 |
+| --- | --- | --- |
+| 协议桩 | `TestLiveFinalBars`（确认前的帧、其它标的、未完成行、重复、同帧多行升序、原帧保留、可用时刻取接收墙钟）、`TestLiveStaleAndConflict`（收盘后 120 秒、同键异值、未知旧根、缺分钟）、`TestLiveTextHeartbeat`（文本 pong 不延长行情截止、缺 pong）、`TestLiveRetriesBeforeAcceptance`（首根前共三次连接，间隔 1、2 秒）、`TestLiveStopsBetweenRows`（帧内到上限即止）、`TestLiveFrameLimit`（帧超 1 MiB）、`TestParseWSURL` | 疑似缺口：`event=error` 的业务码判断、`event=notice` 结束本连接、订阅确认 10 秒超时、首根之前的 120 秒停滞 |
+| 零根无清单 | `TestPaperCaptureReplay/断线前零根` | 已覆盖 |
+| 报告写入失败 | `TestPaperCaptureReplay/报告发布失败`（退出 4，摘要 `failed`、`io_error`） | 已覆盖 |
+| 同步写入失败 | `TestCaptureSyncFailure`、`TestCaptureWriterRejectsChangedSynchronizedBytes`（都在数据集层） | 命令层没有端到端用例 |
+| 恢复 | `TestCaptureRecoversOnlyWithoutManifest`（数据集层） | 命令层没有端到端用例（`replayCapture` 走 `recovered_prefix`、期末意向按中断处理、账本比对） |
+| 用户中断 | `TestPaperWriteFailureTakesPrecedenceOverCancellation`（只测 `paperStop`、`paperFailure` 两个纯函数） | 没有端到端用例（退出 130、摘要与清单的状态、待单取消、回放一致） |
+| 回放一致性 | `TestPaperCaptureReplay` 的三个子用例各比对 `orders.csv`、`fills.csv`、`equity.csv` | 已覆盖；`signals.csv` 没有比对 |
+
+**执行前方案**（待评审）：
+
+A. **离线验收**（最终源码）。
+
+1. `go build -o bin/quay ./cmd/quay` 重建并记指纹；`gofmt -l cmd internal`、`go vet ./...`。离线与线上用同一个二进制。
+2. 定向跑 S6 的全部测试，`-race -count=3`，隔离网络（桩是 `httptest` 的本地服务，只要回环）。
+3. **拟补的命令层端到端用例**（经 `paperInput.run` 与 `replayCapture`，是否必要、是否充分请测试席判断）：
+   - 用户中断：桩送出若干根后保持连接不再发送，取消上下文。断言：退出 130；`summary.json` 的 `status=interrupted`、`stop_reason=user_interrupted`；清单 `interrupted`、`user_interrupted`（`validCaptureStop` 允许）；有待单时订单以 `session_interrupted` 取消；用原配置回放，三个账本文件逐字节一致，`run.json` 带 `capture_status=interrupted` 与原 `stop_reason`。
+   - 清单写不出（模拟强杀后的无清单目录）：注入让 `dataset.json` 写入失败的文件系统。断言：退出 4、`io_error`；随后 `replayCapture` 走 `recovered_prefix`，回放成功，期末意向按中断处理，账本与 paper 侧一致。
+   - 同步失败：注入让 `bars.csv` 同步失败的打开函数。断言：退出 4、`io_error`、没有清单；已接受的行按设计被截到上次成功的同步点。
+   - 真实样本：用新二进制对 `out/s6-live.C4H1yQ/paper/capture` 执行 `backtest --capture`，输出到新目录，不改原目录。断言：`capture_status=recovered_prefix`，三行全部回放，期末意向按中断处理。
+   - 协议层的四个疑似缺口各补一个用例（若测试席确认是缺口）。
+4. 改动之后重跑第 1、2 步与工作区全量离线测试。S7 才做全量 `-race`，本步只对 S6 相关的包做 `-race`。
+
+B. **线上验收**（主 Agent 执行一次）。
+
+1. 新目录 `out/s6-accept.XXXXXX/`。命令：`bin/quay paper --config testdata/golden/sma-settings.json --max-bars 6 --out <目录>/paper`，记录二进制 sha256、起止时刻、退出码、WSL boot ID、stdout 与 stderr。
+2. 墙钟：订阅后最长约 1 分钟才到第一根，六根合计约 7 分钟。外层用 `timeout --signal=INT --kill-after=30 900`：到 15 分钟先发 SIGINT（程序走用户中断的收尾，退出 130），30 秒后仍不退再 `SIGKILL`。不设更早的干预。
+3. 成功后：`bin/quay backtest --capture <目录>/paper/capture --out <目录>/replay`；`cmp` 比对 `fills.csv`、`equity.csv`、`orders.csv`、`signals.csv`；核对 `capture/dataset.json` 的 `completed` 与 `max_bars_reached`、`received_at_ms` 可回查（与 `raw/` 原帧里的接收时刻一致）、回放 `run.json` 的 `capture_status` 与 `stop_reason`。逐项核对写成留档脚本。
+4. 订单：11-30 的价格约 6 万 USDT，`0.01 BTC` 约 600 USDT，加滑点与手续费低于样例配置的 1000 USDT，现金足够；六根内 SMA（period=2）是否出信号由行情决定。成交、零成交、被现金不足拒绝三种结果都如实记录，后两者不判失败。
+5. 失败处置：上游不可达、代理不通或 WSL 中断时保留目录与日志，本步记「联网验收未完成」，另起会话重试；不拿 11-30 的旧样本充数。
+6. 另用新二进制把 11-30 的真实样本回放到新目录（离线部分的第 3 条），作为恢复前缀的实证。
+
+C. **证据**：`out/s6-accept.XXXXXX/`——`binary.sha256`、命令与退出码表、`paper/`、`replay/`、日志、留档的核对脚本；离线用例进入仓库的测试文件。
+
+D. **复核与关闭**：五席按实测证据复核 → PLAN 的 S6 行、接手点与「S4-5 十项异常收尾」之后的下一步 → 提交（不 push）。
+
+E. **资源**：`paper` 进程轻量（一条 WebSocket 连接）；与别的会话的容器任务无冲突。外网经代理。
+
+**请各席重点看**：
+
+- 开发席：`paper.go` 的错误汇合（`errors.Join`）、`paperStop` 与 `paperFailure` 的对应、`finishPaperLedger` 在引擎失败时用已处理的行独立重放；`live.go` 的读队列、溢出与定时器；`capture_status` 与 `stop_reason` 的组合；退出码 2、3、4、130 的划分；数据契约与指纹（`config_sha256`、清单校验）。
+- 量化席：接收时刻与收盘时刻的区分；回放复用保存的可用时刻、严格复算；完成与中断两种期末意向处理；净值、成交在录制与回放之间逐字节一致的条件；停滞与过期的边界。
+- 测试席：上表的映射是否准确；四个疑似缺口是不是缺口；拟补的端到端用例是否必要、断言是否够严；线上验收的判据。
+- 安全席：外部帧的反序列化（1 MiB 上限、JSON 深度、字段校验）；文件大小上限（CSV 128 MiB、JSON 64 KiB）；目录独占创建与路径；`wss` 校验；只处理 SIGINT（没有 SIGTERM）是否可接受；重试耗尽后的状态；代理环境变量。
+- 产品席：`paper` 与 `backtest --capture` 的命令体验与帮助文字；范围边界（只做 BTC-USDT 的内置策略）；报告里原录制状态与毫秒的可读性；验收清单对使用者是否完整。
+
+增补评审（架构／数据契约）：数据契约是本步的核心，任一常驻席位认为有实质输入时可召集。
+
+### S6-4 执行前评审第一轮与方案修订（2026-12-04 14:35–17:50；北京时间）
+
+五席都是**有条件通过**，没有互相冲突的意见，也没有一席发现阻塞性的实现缺陷；条件都落在补测试、改方案与用户可见文字上。各席全程只读，实验在 `/tmp/<席名>-s64/` 下，都没有连接线上端点。
+
+**各席观察（合并）**：
+
+- **开发席**：有条件通过。条件三条——同步失败用例按实现拆成两例；补一个经真实 `runPaper` 收到 SIGINT 的用例（进程内取消上下文时 `domain.ExitCodeOf` 得 4，130 只在 `main.go:450–453` 与 `failure.json` 里）；线上会话脱离工具前台时限启动并记明代理路径。核对通过：退出码映射与 `validCaptureStop` 的六种组合、写入顺序（原帧、行、Sync 成功后才喂引擎）、三种中断情形下 paper 与回放的四个账本逐字节相同、父目录 `run.json` 与清单的指纹校验；RECORD 的测试映射表准确，四个协议缺口是真缺口。风险十条：一次性的 Sync 失败且回滚成功时**会写清单**（`interrupted/io_error`，只含截到上次同步点的行，回放成功），只有持续失败且回滚也失败才没有清单并留 `recovery-blocked`；11-30 样本在 `run.json` 落盘后 124–184 秒被外力终止；本机 `https_proxy=http://127.0.0.1:7890`；读侧没有背压（42 帧连发即以「队列已满」退出 3）；`recovered_prefix` 配显式 `--config` 时仍要求父目录 `run.json` 有效（与 DESIGN 第 246 段不一致）；`Finish` 失败后摘要的 `duplicates_ignored`、`unconfirmed_skipped` 记 0；只有 `bars.csv` 逐行 fsync；第二次 Ctrl-C 被吞；`finishPaperLedger` 自身出错时不写摘要（实际不可达）。实测 SIGINT 后 3.5 毫秒收尾，真实二进制在 `timeout --signal=INT` 下约 3 秒结束。参考实现约 950 行留在 `/tmp/dev-s64/repo/`。
+- **测试席**：有条件通过。映射表四处订正——零根「已覆盖」偏宽（只断言清单不存在）；断线用例不读 paper 侧摘要；首根后不重连没有计数断言；恢复前缀从未经过 `replayCapture`（把它改成按完成收尾，测试仍全过）。阻塞三条：同步失败的期望值与实现、11-30 共识相反；退出 130 在 `paperInput.run` 层拿不到；四个疑似缺口都是真缺口。**变异实验**（对 S6 代码做小规模变异，每项跑三个包的整包测试）：订阅确认不设超时、`event=error` 被忽略、50011 不判限流、`event=notice` 被忽略、首根前不判 120 秒停滞、consume 不查队列满、重复帧刷新停滞水位、非文本帧不报错、确认不核对 id、重复确认再生效、恢复前缀按完成收尾、输入冲突记成 `internal_error`——全部存活；次要存活项：可用时刻不取单调、接收时刻为零、确认前的数据帧延长截止、恢复前缀配显式配置时不校验原 `run.json`。给出了协议层、命令层、`run()` 层的用例清单与线上判据（见下面的方案 v2）。「断线前零根」用真实定时器等 1 加 2 秒，对 6 秒的上下文余量约 3 秒，建议注入退避定时器或放宽上下文；其余用例不超过 0.03 秒，`-count=20 -cpu 1` 与 `-race -count=5` 无偶发。同一源码在不同路径下构建的二进制指纹不同，离线与线上须用同一个二进制文件。
+- **安全席**：有条件通过，代码侧没有阻塞项，本步不需要为安全改代码。条件三条——证据补记完整命令行、代理环境变量与代理对端点的判定结果、`SSL_CERT_FILE` 与 `SSL_CERT_DIR` 未设置的确认；外层 `timeout` 加 `--preserve-status`（否则外层退出码是 124 而不是 130）；核对脚本加三条断言（六行开盘时间是连续分钟且落在进程起止时刻正负 1 分钟内、`received_at_ms − close_time_ms < 120000`；`raw/` 文件数等于含已接受根的帧数且逐帧核对两处的接收时刻；证据目录全部文件的 sha256 清单并复制到第二处）。实测（约 55 例端到端、47 例篡改、24 例磁盘写满）：1 MiB 读上限生效；JSON 严格（`null`、40 层嵌套、重复键、`data:null` 都退出 3，恰好 32 层可接受）；数值严格（指数、超过 8 位小数、溢出、空白、前导零都被拒）；`--out` 遇到已有目录、文件、符号链接、父目录不存在一律退出 4 且不创建不覆盖；有清单时 `bars.csv` 被改一位、删一行、追加一行都退出 2，不会降级成前缀；`ParseWSURL` 拒绝 `ws`、凭据、查询、片段、非法端口等，2048 字节可过、2049 拒；TLS 不降级、重定向不跟随、不发 Origin 或 Cookie；SIGINT 退出 130 且清单与回放一致，连发两次仍完整收尾；SIGTERM、SIGHUP、SIGKILL 立即退出 143、129、137，没有摘要与清单；首根前各种失败都在 900 秒内自行结束（不应答 33.1 秒，只回 pong 363.1 秒）；24 例磁盘写满里 22 例退出 4，另 2 例空间足够的对照退出 0；没有找到把不完整结果写成成功的路径。风险（非阻塞）：没有未来时间上界（首根开盘加 10 年也被接受）；**服务端若主动发文本 `ping`，当前实现当成坏 JSON 退出 3**（11-30 样本的 3 分钟内没出现，建议对照 OKX 文档确认）；`raw/` 没有文件数与总字节上限（单帧落盘经转义可到约 6 倍）；首根前多次失败只报最后一次错因；全仓只有 `bars.csv` 做 fsync，WSL 崩溃或断电后 `start.json` 或上级 `run.json` 丢了就无法回放；`run.json` 不记录端点、代理与证书环境；本 WSL 的 `ss -ltn` 看不到 7890 监听（当天经它访问 `www.okx.com` 成功）。
+- **量化席**：有条件通过。时间因果、防未来、期末意向与时钟分离没有发现缺陷：读完帧取墙钟、同帧多行共用接收时刻、按开盘升序；`available = max(接收, 收盘, 上一行可用)`，回放严格复算（篡改后退出 2）；墙钟回拨时可用时刻不回退；回放只用 CSV 里的可用时刻，成交条件是严格大于，接收延迟取 +500、0、−1500 毫秒三种时成交都落在信号收盘后的第二根开盘；到额时待单 `expired/expired_end`，用户取消、清单写不出、引擎失败、恢复前缀都是 `cancelled/session_interrupted`；`finishPaperLedger` 的独立重放语义正确；定时器用 `time.NewTimer`、接收用 `time.Now()`，墙钟调整不改变等待长度；过期边界 119999 接受、120000 停止；未确认行、重复帧、pong 只计数不刷新收盘水位。OKX 契约与实现一致（依据是社区镜像的官方文档与 ccxt 的公开日志：订阅确认的 `arg` 是对象、`id` 回显）。条件五条：「用户中断」用例在 `paperInput.run` 层拿不到 130；**逐帧发送的端到端桩必须注入定时器**——跳跃的注入墙钟配真实定时时，会话被判成「20 秒无帧、发 ping、10 秒无 pong」，同一份用例 5 次里 5 次失败，现有 `TestPaperCaptureReplay` 稳定只因所有行在同一帧里到达；线上判据加防未来的机械核对（paper 与 replay 各断言 `modeled_fill_time_ms > 信号 available_at_ms` 且等于 `event_time_ms + 60000`）；零成交要写明「线上未检验到成交路径」；真实样本由旧二进制录制，新二进制回放只是跨版本的恢复前缀实证。风险：pong 路径没有本仓库的线上证据（公开日志显示 OKX 会主动发文本 `pong`，与实现匹配）；WSL 时钟是隐含前提；文件 mtime 不能用于对时（比 `received_at_ms` 早几毫秒）；回放不复检 120 秒过期；8443 端点在握手后会收到一次 `event=notice`（64010，仅凭文档推断），而实现一律结束连接，默认端点不受影响；二进制指纹口径——仓库的 `bin/quay`（`6122174f…`）等于 HEAD 源码以 `-buildvcs=false` 构建，默认构建会因工作区有未提交改动而嵌入 `vcs.modified=true`；到额与 SIGINT 的竞态规则确定且回放一致，900 秒远大于 7 分钟，实际不触发。真实样本回放的预期值：退出 0，`bars=3 signals=1 fills=0 final_equity=1000.00000000`，signals 1 行、orders 1 行 `cancelled/session_interrupted`、equity 3 行净值不变、`run.json` 的 `capture_status=recovered_prefix` 且无 `stop_reason`。样例配置在六根内能检验成交路径：第 2–4 根收盘出现的买入信号可在六根内成交，最多两笔；零买入信号需要连续三次下跌收盘；现金不足的阈值约在开盘价 99,850–99,860 USDT 之间。
+- **产品席**：有条件通过。本地桩九种结局下回放一致、待单按 `session_interrupted` 取消、真实样本回放成功且原目录未动；报告身份正确（实时报告标题「实时模拟报告」，回放报告带「录制回放 已中断并保存」与「录制终止原因」）；毫秒在有值时写 `.mmm`；「上游重复」「上游未确认」在数据质量块里显示。条件两条，都是用户可见文字——(1) 中断与失败的 stderr 只有一行：用户中断只打印「录制目录 X」，有待单与零根的文字完全相同，而零根时没有清单、不能回放；失败时只打印错误本身，握手失败不说已尝试 3 次、不说目录里有 `summary.json` 与 `failure.json`；报告写不出且断线时 `errors.Join` 打成两行，第二行没有 `quay paper:` 前缀，此时录制其实可回放；对比 `fetch` 的三行格式，「目录里留下了什么、接下来能做什么」都缺。(2) 帮助文字要点明「录制可回放」：顶层帮助的 `paper` 一行没提录制，示例里没有 `paper` 与回放，`--out` 没列 `capture/`，`--ws-url` 没说用途。建议（不阻塞）：成功行带状态与计数；实时报告不显示终止原因；SIGTERM 不收尾；录制期间终端没有任何输出；`--capture` 指到录制目录时提示。方案意见：补「第 1 根后断开」子用例；比对加 `signals.csv`；同一录制回放两次 `diff -r`；`timeout` 加 `--preserve-status`；补「15 分钟被 SIGINT」的处置；使用说明写在 DESIGN 第 9 节 S6 示例后与顶层帮助；关闭时 RECORD 如实写七项现状（见方案 v2 的 E）。
+
+**分歧**：没有席间分歧。需要第二轮统一的议题只有一个——**本步产品代码改动的范围**：产品席的两条条件要求改帮助与 stderr 文案；开发席建议顺手修两处与设计不一致的轻微行为，或记入 S7；安全席认为本步不需要为安全改代码；量化席建议在 `run.json` 里加发出的 ping 数。
+
+**主 Agent 的修订（方案 v2，待第二轮确认）**：
+
+*一、产品代码改动*（只改文案与小修，不动协议状态机、引擎与文件格式）：
+
+- P1（产品席条件 1、2）：`paper` 与顶层帮助的文字——`paper` 一行点明「录制可回放」，示例加 `paper` 与回放两条，`--out` 列出 `capture/`，`--ws-url` 说明按地区替换端点，`backtest --config` 说明「回放时显式给出属于另一次实验」，并写明用 Ctrl-C 中断。中断与失败的 stderr 改为两行：有根时「已保留输出目录 X（已录制 N 根，capture_status=…；可用 quay backtest --capture X/capture --out <新目录> 回放）」，零根时「已保留输出目录 X（尚未录到 K 线，没有清单，不能回放）；检查网络与代理后换新目录重试」；多个错误逐行加 `quay paper:` 前缀。
+- P2（产品席建议）：成功行带状态——`paper` 加 `stop=… duplicates_ignored=… unconfirmed_skipped=…`，回放加 `capture_status=…`。录制期间每接受一根在 stderr 打一行（开盘时刻与接收延迟）。
+- P3（开发席 R6，测试席的次要存活项）：`recovered_prefix` 配显式 `--config` 时不依赖父目录 `run.json`，与 DESIGN 第 246 段一致。
+- P4（开发席 R7）：`Finish` 失败后摘要的 `duplicates_ignored`、`unconfirmed_skipped` 取已知的统计值。
+- 不在本步做、列入 S7 遗留：`run.json` 加发出的 ping 数与端点、代理信息（`stream` 块已有 `pongs`）；SIGTERM 与 SIGINT 同等处理；`raw/` 的文件数与总量上限；首根的未来时间上界；首根前各次尝试的错因；启动时对 `start.json`、`run.json` 与目录项做 fsync；实时报告显示终止原因；`--capture` 指到录制目录时的提示；回放时复检 120 秒过期；读侧背压。
+- 改动之后：`gofmt`、`go vet`、全量离线测试；用户可见文本的既有基线（帮助的行数与指纹、黄金表）同步更新并记入 RECORD。
+
+*二、离线用例*（最终源码）：
+
+- 协议层（注入时钟）：L1 订阅确认超时（不发确认、确认 `id` 不符、只发数据帧）——每个连接 10 秒后报「等待订阅确认超时」，首根前共 3 个连接，`BeforeAck` 计数保留；L2 `event=error`——50011 归 `upstream_rate_limited`、其它归 `upstream_business`，消息只含 code 不含 msg 原文，首根后立即返回且连接数为 1，首根前重连到 3 次；L3 `event=notice` 归 `upstream_network`，连接数同 L2；L4 首根前 120 秒停滞（确认后持续发未完成行与 pong），另加「确认后一帧不发，30 秒 pong 超时」；L5 重复帧不刷新停滞水位；L6 读队列已满（`StreamLive` 层）；L7 非文本帧报错、确认核对 `id`、重复确认不再生效；L8 畸形帧表（非 UTF-8、非 JSON、顶层数组、`event` 非字符串、`arg` 缺字段归 `upstream_bad_response`）；L9 墙钟回拨时可用时刻不回退。
+- 命令层（`paperInput.run` 与 `replayCapture`，**注入定时器**，逐帧发送时等上一行落盘再推进时钟，并断言只连接 1 次）：C1 用户中断——`paperCanceled(err)` 为真，摘要与清单 `interrupted/user_interrupted`，待单 `session_interrupted`，四个账本（含 `signals.csv`）与回放逐字节相同，回放 `run.json` 带 `interrupted` 与原 `stop_reason`；C2 清单写不出——退出 4、`failed/io_error`、没有 `dataset.json`，paper 目录保留账本与 `report.html`，`recovered_prefix` 回放账本一致且没有 `stop_reason` 字段（行序列让末根出信号，另加半行变体）；C3 同步失败两个变体——一次性（退出 4、`io_error`、清单 `interrupted/io_error` 且行数等于上次同步点、回放成功账本一致）与持续性（退出 4、没有清单、`recovery-blocked` 在、回放退出 2）；C4 输入冲突（同键异值）——退出 2、摘要 `failed/data_error`、清单 `interrupted/data_error`；C5 引擎失败——退出 4、`fixed_point_overflow`、清单 4 行 `internal_error`、paper 账本按前 3 根独立重放、清单回放同样失败；C6 第 1 根后断开——退出 3、摘要与 `failure.json`、连接数 1；C7 零根——paper 侧摘要与 `failure.json`，回放退出 2；C8 写失败——`raw/` 帧写失败、`bars.csv` 行写失败而磁盘仍可写，都是退出 4、摘要 `failed/io_error`；C9 现有用例补强——四个账本都比、paper 侧摘要与 `failure.json` 的内容、目录文件集，「断线前零根」注入退避定时器或放宽上下文。
+- 命令层（`run()` 层）：R1 助手进程加本地 TLS 桩（`SSL_CERT_FILE` 只给子进程），让真实的 `runPaper` 跑起来——SIGINT 后退出 130、stderr 两行、摘要与清单、回放一致；首根之前 SIGINT 退出 130、零根无清单、回放退出 2；连发两次 SIGINT 仍完整收尾；SIGKILL 留下无清单、尾行未换行的目录，回放走 `recovered_prefix`。R2 参数表——缺 `--config`、缺 `--out`、`--max-bars -1`、`ws://`、多余位置参数都退出 2；上游不可达三次后退出 3；`TestPaperHelp`。R3 `backtest --capture` 对无清单目录的五种结果——零根退出 2、半行忽略、坏整行退出 2、`recovery-blocked` 退出 2、缺 `start.json` 退出 2。
+- 真实样本：用新二进制回放 `out/s6-live.C4H1yQ/paper/capture` 的**副本**到新目录，按量化席给的预期值断言；注明它由旧二进制 `f77f0fe4…` 录制，只算跨版本的恢复前缀实证。同一录制回放两次，`diff -r` 退出 0。
+- 可重复性：S6 相关的包整包 `-race -count=3`。
+
+*三、线上判据*：
+
+- 二进制：`GOFLAGS=-buildvcs=false` 构建，离线与线上用同一个文件，记 sha256。
+- 启动：后台方式，轮询 `summary.json` 判断结束；外层 `timeout --signal=INT --kill-after=30 --preserve-status 900`；停止只用 SIGINT。记完整命令行（是否显式给 `--ws-url`）、代理环境变量与代理对端点的判定结果、`SSL_CERT_FILE` 与 `SSL_CERT_DIR` 未设置的确认、起止时刻、WSL boot ID、stdout 与 stderr 原文、外层退出码与 `failure.json` 的 `exit_code`（如有）。
+- 核对脚本（留档）：四个账本 `cmp` 的退出码逐项记录；回放做两次，两个回放目录 `diff -r`；`dataset.json` 的 `completed`、`max_bars_reached`、`row_count=6`、`to_ms − from_ms = 360000`、`missing_count=0`，指纹等于 `bars.csv`；`bars.csv` 每行 `received_at_ms − close_time_ms` 落在 [0, 120000) 内，`available_at_ms` 等于接收、收盘、上一行可用三者的最大值，六行开盘时间是连续分钟且落在进程起止时刻正负 1 分钟内；`raw/` 文件数等于含已接受根的帧数，逐帧核对两处的 `received_at_ms`；回放 `run.json` 的 `capture_status` 与 `stop_reason`，两侧 `run.json` 的 `bars_sha256`、`config_sha256` 相同；paper 的 `summary.json` 为 `completed/max_bars_reached`；成交不变量——`modeled_fill_time_ms` 大于信号的 `available_at_ms` 且等于 `event_time_ms + 60000`；订单结果分四类（成交、零成交、`insufficient_cash` 拒单、待单到期 `expired_end`），出现其它 reason、cancelled 或 failed 都不算通过；零成交时写明线上没有检验到成交路径。记下接收延迟的全部数值与 `stream` 块。
+- 证据：新目录 `out/s6-accept.XXXXXX/`；跑完立即生成全部文件的 sha256 清单，并把整个目录打成带指纹的 tar 包作为第二份。
+- 失败处置：启动前探测代理可达性，并对照 OKX 文档确认服务端是否会主动发文本 `ping`。退出 3（上游）可换新目录重试并记次数；退出 2、4 停下排查；15 分钟被 SIGINT 时，不足六根记未完成、换目录重做，有一根以上照常回放作为附带证据。不拿 11-30 的旧样本充数。
+
+*四、使用说明*：DESIGN 第 9 节 S6 的示例命令后加一段（约 7 分钟；Ctrl-C 退出 130 且仍可回放；文件在 `capture/` 下；`cmp` 列四个账本）。
+
+*五、关闭时 RECORD 如实写明的现状*（不补写当时的过程）：实现清单与 11-30 分工的对应；与共识、设计的出入及处置；11-30 两份离线日志的状态与修复过程无记录、12-04 全量离线测试通过；11-30 线上样本的情况；`coder/websocket v1.8.15` 的 `go mod verify` 结果；验收矩阵（PLAN 与 DESIGN 第 428、438 段每条对应的用例或线上证据）；改后的用户可见文本基线。
+
+### 进度保存：S6-4 做到执行前评审的第二轮（2026-12-04 18:08；北京时间；应用户要求暂停）
+
+**当前状态一句话**：S6-4（S6 最终离线与线上验收）做到执行前评审的第二轮——五席第一轮都已返回（有条件通过，没有席间分歧），修订方案 v2 在上一节；第二轮已向产品席、开发席发出，产品席已返回，开发席的结论待返回；测试席、安全席、量化席的第二轮尚未发出。**尚未实施**：产品代码、测试、工具与二进制都没有动（`bin/quay` 仍是 `6122174fd5a17f2d…`），没有连接线上端点，没有新的验收证据目录。工作区里只有本记录有改动。
+
+**第二轮进度**：
+
+- **产品席：有条件确认**，只剩一条——P1 的第二行文案要按分支改写；其余各项确认。要点：
+  - 条件 2（帮助文字）确认，可用文字：顶层 `paper` 一行写「连接 OKX 实时行情进行模拟交易，并录制可回放的会话」；示例加 `paper` 与回放两行；`--out` 列出 `run.json`、`capture/`（`bars.csv`、`raw/`、`start.json`、`dataset.json`）、账本、`report.html` 与 `summary.json` 并给出回放命令；`--ws-url` 写「按所在地区替换，默认通用地址」；`backtest --config` 末尾加「回放时显式给出属于另一次实验」；`paper` 说明末尾加「用 Ctrl-C 中断时退出 130，已录到的部分仍可回放」。
+  - 条件 1（stderr 两行）方向确认，文案三处要改：(a) 零根的后半句看原因——前半句固定为「已保留输出目录 X（尚未录到 K 线，没有清单，不能回放）」，用户中断不加后半句，上游类（退出 3）加「请检查网络、代理环境变量或 --ws-url，可达后换新目录重试」，本地写入（退出 4）加「请检查磁盘空间与目录权限，修正后换新目录重试」；(b)「可用 … 回放」不能对有根的失败一律承诺——持续同步失败且回滚失败时写「已录制 N 根，但没能恢复到上次同步位置，不能回放」，引擎失败不给回放提示，没有清单但可按前缀恢复时写「已录制 N 根，没有清单；回放时只取连续前缀：quay backtest --capture X/capture --out <新目录>」；(c) N 取 `capture/bars.csv` 的数据行数（能回放的根数），不是引擎处理过的根数。另建议把「首根前已尝试 N 次」并入 P1 的第一行（如「握手失败（首根前已尝试 3 次）」），不并入则 S7 遗留写成「首根前的失败不说明尝试次数与各次错因」。
+  - P2 两半都要。进度行三点：行首同样带 `quay paper:` 前缀；订阅确认后先打一行「已订阅 candle1m BTC-USDT，等待第一根收盘 K 线」；R1 的「stderr 两行」改成「进度行数等于已接受根数，末两行是收尾两行」。成功行：`paper` 加 `stop=… duplicates_ignored=… unconfirmed_skipped=…`，回放加 `capture_status=…`（清单带终止原因时一并给出）。
+  - DESIGN 使用说明合适，只加一段描述；时长与第 438 段的「约六分钟」统一为「约 6 至 7 分钟，订阅后第一根最多再等 1 分钟」，并写明四个账本都应相同。
+  - P3、P4 无异议；列 S7 的三项（SIGTERM、实时报告显示终止原因、`--capture` 指到录制目录的提示）同意。
+  - C6 明写「回放账本一致、`report.html` 存在」。线上失败处置：退出 3 的换目录重试写明上限（建议 3 次），超过记「联网验收未完成」；「对照 OKX 文档确认服务端是否发文本 ping」要写明结果为「是」时先停下回评审，因为那是协议改动，不在 P1–P4 之内。
+  - RECORD 关闭时的现状清单建议再加两项：测试席变异实验结果的处置（哪些存活项已被本步新用例杀死、哪些留到 S7）；S7 遗留合并成一份清单并让 PLAN 指向它。
+  - 没有新的分歧。本轮没有跑实验；OKX 是否主动发文本 ping 未验证（它抓取 ccxt 源码的页面被截断，没有结论）。
+- **开发席**：已发出（三条条件的落实、P3 与 P4 的改法、P2 与 stderr 文案的关系、R5 与 R8 列 S7、注入定时器的桩写法、C5 配方、C8 注入、参考实现的可用部分），结论待返回。
+- **测试席、安全席、量化席**：尚未发出。拟问的要点——测试席：用例清单 L1–L9、C1–C9、R1–R3 是否完整，线上判据，可重复性，P1–P4 各加用例；安全席：三条条件的落实，P1–P4 是否引入新的暴露面，服务端 ping 的确认安排，SIGTERM 列 S7；量化席：C1–C5 的落实，L9，防未来不变量，真实样本的性质，ping 数列 S7。
+
+以上构成对 v2 的修订（记作 v2.1），**尚未经其余四席确认，也未实施**。若本次会话丢失：五席的第二轮都要重新召集；第一轮的意见都在上一节里，不必重发。
+
+**各席的参考实现**（评审席在 `/tmp/<席名>-s64/` 下自己写的实验用例、桩与脚本，只作手法参考，未入库、未整理）：已复制一份到 `out/s64-review-refs/`（22 个文件，308 KB，按席名分目录）——开发席 `dev/`（命令层与协议层实验用例、助手进程信号用例、本地 TLS 桩 `devstub`、彩排脚本）、测试席 `test/`（三轮变异脚本、协议层与命令层探针、引擎失败探针）、安全席 `sec/`（端到端、篡改、磁盘写满三套脚本的主体，自建的 WebSocket 桩与代理探针）、量化席 `quant/`（命令层与协议层实验用例）、产品席 `prod/`（命令行探针）。各席报告里提到的其余产物（实验输出、源码副本、构建缓存）没有复制。
+
+**恢复时的接手步骤**：
+
+1. 读 PLAN 的「当前接手点」与本记录末尾三节（「S6-4 接手核查与执行前方案」「S6-4 执行前评审第一轮与方案修订」「进度保存」）。
+2. 收齐五席的第二轮：先看开发席的结论有没有返回并补记；再发测试席、安全席、量化席。有分歧时按规程由原分歧各方分别确认同一结论，四轮仍不收敛则召集增补席位。把 v2.1 写定之后再实施。
+3. 实施按写定的方案：一、产品代码改动 P1–P4（先写 RECORD）；二、离线用例（协议层、命令层、`run()` 层，全部注入时钟与定时器）；`GOFLAGS=-buildvcs=false` 重建二进制并记指纹；S6 相关的包整包 `-race -count=3`；真实样本的副本回放两次；全量离线测试。三、线上验收（新目录、后台启动、`timeout --signal=INT --kill-after=30 --preserve-status 900`、记明代理与证书环境、核对脚本、sha256 清单与 tar 包）。四、DESIGN 使用说明。五、关闭时写明现状清单。
+4. 环境注意事项：systemd scope 在本机仍不可用；外网经代理（`https_proxy=http://127.0.0.1:7890`，本 WSL 的 `ss -ltn` 看不到该监听，但当天经它访问 `www.okx.com` 成功）；线上启动前探测代理可达性，并对照 OKX 文档确认服务端是否主动发文本 `ping`；离线与线上必须用同一个二进制文件；评审与运行 Python 一律带 `-B`。
