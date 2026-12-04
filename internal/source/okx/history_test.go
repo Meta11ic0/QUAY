@@ -78,6 +78,24 @@ func TestRequestURL(t *testing.T) {
 // correctedRe 抓住用法消息里给出的修正值。
 var correctedRe = regexp.MustCompile(`请改为 (https://[^；"]+)`)
 
+// rejectURL 是回显的最后一道门：主机段里有空格、@、路径或别的字符时，不管调用方怎么传，都不回显。
+// 这个用例测的是函数自身的出口自检：现在的调用方都先校验过主机，经公开入口只能测到空主机那一种退化情形，
+// 所以这里直接调用。它只用于守住这道门，不用于任何等价登记（U16 是否被杀死以公开入口的两行为准）。
+func TestRejectURLKeepsHostGate(t *testing.T) {
+	for _, echo := range []string{"https://u:s3cret@host", "https://ho st", "https://host/x", "https://host?x=1", "https://", "https://host\x1b[2J", "host", ""} {
+		fault := rejectURL(echo, 42, "端口须在 1 至 65535 之间")
+		want := "--base-url 无效（值为 42 个字符，不回显）：端口须在 1 至 65535 之间"
+		if fault == nil || fault.Message != want {
+			t.Errorf("回显 %q 不该出现: 得到 %v", echo, fault)
+		}
+	}
+	// 主机段只由字母、数字、点、连字符、下划线、冒号与方括号组成时照常回显。
+	fault := rejectURL("https://127.0.0.1:8443", 21, "端口须在 1 至 65535 之间")
+	if fault == nil || fault.Message != `--base-url "https://127.0.0.1:8443" 无效：端口须在 1 至 65535 之间` {
+		t.Errorf("合法的主机段应回显: %v", fault)
+	}
+}
+
 func TestNumericPortWithAtSignInPath(t *testing.T) {
 	_, fault := ParseBaseURL("https://localhost:443/v1/k@example")
 	if fault == nil || !strings.Contains(fault.Message, "不得带路径") ||
@@ -118,6 +136,9 @@ func TestParseBaseURLRejects(t *testing.T) {
 		{"https://user:s3cret@openapi.okx.com", `不得带用户名或密码，请改为 https://openapi.okx.com`},
 		{"https://", `缺少主机名`},
 		{"https://:443", `缺少主机名`},
+		// 空主机而端口不合法：回显只剩协议，没有可回显的主机。
+		{"https://:0", `--base-url 无效（值为 10 个字符，不回显）：端口须在 1 至 65535 之间`},
+		{"https://:", `--base-url 无效（值为 9 个字符，不回显）：端口须在 1 至 65535 之间`},
 		{"https:openapi.okx.com", `https://主机 的形式（漏了 //），请改为 https://openapi.okx.com`},
 		{"https:openapi.okx.com:8787", `须写成 https://主机 的形式（漏了 //），请改为 https://openapi.okx.com:8787`},
 		{"https://openapi.okx.com:0", `端口须在 1 至 65535 之间`},
@@ -534,6 +555,7 @@ func TestJudgeStatusMatrix(t *testing.T) {
 		{"429 加 Retry-After 7 秒", withHeader(429).ra("7"), true, domain.ReasonUpstreamRateLimited, 7 * time.Second, ""},
 		{"503 加 Retry-After 7 秒", withHeader(503).ra("7"), true, domain.ReasonUpstreamHTTP, 7 * time.Second, ""},
 		{"业务码 50011 加 Retry-After 7 秒", withHeader(200).ra("7").raw(`{"code":"50011"}`), true, domain.ReasonUpstreamRateLimited, 7 * time.Second, ""},
+		{"业务码 50011 加 Retry-After 61 秒", withHeader(200).ra("61").raw(`{"code":"50011"}`), false, domain.ReasonUpstreamRateLimited, 0, "Retry-After 要求等待 61 秒，超过 60 秒上限"},
 		{"400", withHeader(400).raw(`{}`), false, domain.ReasonUpstreamHTTP, 0, "返回 HTTP 400"},
 		{"403", withHeader(403).raw(`{}`), false, domain.ReasonUpstreamHTTP, 0, ""},
 		{"404", withHeader(404).raw(`{}`), false, domain.ReasonUpstreamHTTP, 0, "返回 HTTP 404"},

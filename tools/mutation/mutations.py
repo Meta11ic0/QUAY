@@ -1497,9 +1497,9 @@ def _add_s4_mutations() -> None:
         PAGE, "\tif len(cols) != rowColumns {\n", "\tif false {\n")],
         "每行恰 9 个字符串；字段数不对还继续取 s[8] 会越界，或者放过坏行。")
 
-    _add("S4-J5", MAIN_AGENT, "S4 JSON 与行", "元素不是字符串不校验", [(
+    _add("S4-J5", MAIN_AGENT, "S4 JSON 与行", "元素不是字符串不校验【等价，存活】", [(
         PAGE, "\t\tif len(c) == 0 || c[0] != '\"' {\n", "\t\tif false {\n")],
-        "DecodeString 对数字会报错，那一条路仍拒；带转义的写法不同在说明上，由黄金杀死。")
+        "DecodeString 对数字会报错，那一条路仍拒；带转义的写法不同在说明上，原预期由黄金杀死，实测入口等价：WalkStrict 拦住 null，数组元素不会是空 token，其它非字符串在 DecodeString 返回同一句列错误，转义字符串两边都由同一解码器处理（RECORD 2026-12-01 三席复核）。")
 
     _add("S4-J6", MAIN_AGENT, "S4 JSON 与行", "ts 不对齐分钟也接受", [(
         PAGE, "\tif err != nil || ms%domain.BarMs != 0 {\n", "\tif err != nil {\n")],
@@ -1701,10 +1701,11 @@ def _add_s4_mutations() -> None:
         (WIRE, "\t_, err := time.Parse(time.ANSIC, raw)\n\treturn err == nil\n}\n", "\t_, err := time.Parse(time.ANSIC, raw)\n\treturn false && err == nil\n}\n")],
         "整数秒与 HTTP 日期两种形态都认。")
 
-    _add("S4-T17", MAIN_AGENT, "S4 传输与状态", "证书错误按值类型识别（永远不命中）", [(
+    _add("S4-T17", MAIN_AGENT, "S4 传输与状态", "证书错误识别恒假", [(
         JUDGE, "\tvar cve *tls.CertificateVerificationError\n\treturn errors.As(err, &cve)\n",
-        "\tvar cve tls.CertificateVerificationError\n\treturn errors.As(err, &cve)\n")],
-        "裁 5：必须用指针类型。")
+        "\tvar cve *tls.CertificateVerificationError\n\treturn errors.As(err, &cve) && false\n")],
+        "裁 5：必须用指针类型。原替换串按值类型传给 errors.As，go vet 拒绝（记为 invalid）；"
+        "现在先做正确的断言再恒假，故障仍是「证书错误认不出来」。")
 
     _add("S4-T18", MAIN_AGENT, "S4 传输与状态", "日期的时区偏移不为零也采纳", [(
         WIRE, "\tif _, off := t.Zone(); err != nil || off != 0 {\n\t\treturn out\n\t}\n", "\tif err != nil {\n\t\treturn out\n\t}\n")],
@@ -1782,8 +1783,9 @@ def _add_s4_mutations() -> None:
         "70 KiB 的响应头应被拒收。")
 
     _add("S4-T36", MAIN_AGENT, "S4 传输与状态", "注入的根证书不生效", [(
-        WCLIENT, "\t\tt.TLSClientConfig = &tls.Config{RootCAs: roots}\n", "\t\t_ = roots\n")],
-        "测试经根证书池信任桩的证书；不生效时所有下载都是证书错误。")
+        WCLIENT, "\t\tt.TLSClientConfig = &tls.Config{RootCAs: roots}\n", "\t\tt.TLSClientConfig = &tls.Config{}\n")],
+        "测试经根证书池信任桩的证书；不生效时所有下载都是证书错误。"
+        "原替换串 `_ = roots` 让 crypto/tls 不再被使用而编译失败（记为 invalid）；空的 tls.Config 用系统根证书，同样不认注入的根。")
 
     _add("S4-T37", MAIN_AGENT, "S4 传输与状态", "非 GMT 的时区被采纳", [(
         WIRE, "\t\tcase \"GMT\", \"UTC\":\n\t\t\treturn true\n", "\t\tdefault:\n\t\t\treturn true\n")],
@@ -1847,9 +1849,11 @@ def _add_s4_mutations() -> None:
         "command 是 fetch。")
 
     STATS = "stats := fmt.Sprintf(\"raw/ 共 %d 次请求、%d 字节，已取得 %d 根\", f.progress.attempts, f.rec.Bytes(), f.progress.bars)"
-    _add("S4-O10", MAIN_AGENT, "S4 证据与消息", "第 2 行的请求数写成 meta 的份数", [(
-        FETCH, STATS, STATS.replace("f.progress.attempts, f.rec.Bytes()", "f.rec.Next()-1, f.rec.Bytes()"))],
-        "N 是尝试次数；存证中断那次没有 meta，但有请求。")
+    EVIDENCE_STATS = "stats := fmt.Sprintf(\"已发出 %d 次请求，已取得 %d 根；raw/ 的证据不完整，共 %d 字节\", f.progress.attempts, f.progress.bars, f.rec.Bytes())"
+    _add("S4-O10", MAIN_AGENT, "S4 证据与消息", "存证中断时第 2 行的请求数写成 meta 的份数", [(
+        FETCH, EVIDENCE_STATS, EVIDENCE_STATS.replace("f.progress.attempts, f.progress.bars", "f.rec.Next()-1, f.progress.bars"))],
+        "N 是已发出的尝试次数；存证中断那次没有 meta，但有请求。"
+        "原定义改完整存证分支的标准句（raw/ 共 N 次请求），那里请求数与 meta 份数恒相等，首轮存活；迁到存证中断的那一句。")
 
     _add("S4-O11", MAIN_AGENT, "S4 证据与消息", "第 2 行的字节数不含 meta", [(
         FETCH, "type fetchProgress struct {", "type fetchProgress struct {\n\tbodyBytes int64"), (
@@ -1864,7 +1868,7 @@ def _add_s4_mutations() -> None:
 
     _add("S4-O13", MAIN_AGENT, "S4 证据与消息", "存证中断时第 2 行仍用标准句", [(
         FETCH, "\tcase evidenceFailed:\n\t\t// 存证中断：raw/ 里只有已经写完的证据，不能说「原始证据已保留」。\n",
-        "\tcase false:\n\t\t// 存证中断：raw/ 里只有已经写完的证据，不能说「原始证据已保留」。\n")],
+        "\tcase evidenceFailed && false:\n\t\t// 存证中断：raw/ 里只有已经写完的证据，不能说「原始证据已保留」。\n")],
         "与第 1 行「保存原始证据 … 失败」矛盾（产品席）。")
 
     _add("S4-O14", MAIN_AGENT, "S4 证据与消息", "发布阶段失败后不删 bars.csv", [(
@@ -1895,10 +1899,10 @@ def _add_s4_mutations() -> None:
         "\tif domain.IsFailureReason(fault.Reason) {\n")],
         "E7：内部错误没有 failure.json。")
 
-    _add("S4-O20", MAIN_AGENT, "S4 证据与消息", "清单外的原因码也写 failure.json", [(
+    _add("S4-O20", MAIN_AGENT, "S4 证据与消息", "清单外的原因码也写 failure.json【等价，存活】", [(
         FETCH, "\tif fault.Kind != domain.FaultInternal && domain.IsFailureReason(fault.Reason) {\n",
         "\tif fault.Kind != domain.FaultInternal {\n")],
-        "清单外的码在收尾时已换成内部错误；这一条守住判定本身。")
+        "清单外的码在收尾时已换成内部错误；入口等价：收尾函数 fail 的第一句 internalized 已把「非内部错误且原因码不在封闭清单」的 Fault 换成内部错误，其后各分支保留原因码，所以判定处「非内部错误」必含「原因码在清单内」；FailureJSON 另有同样的校验。前提与守着它的用例见 README「S4 最终结论」。")
 
     _add("S4-O21", MAIN_AGENT, "S4 证据与消息", "收尾不把非 Fault 的错误规范成 Fault（类型断言崩溃的回归）", [(
         FETCH, "\tcase !errors.As(err, &fault):\n\t\terr = domain.NewFault(domain.FaultInternal, domain.ReasonEngineInvariant, \"\", \"%s%s\", internalPrefix,",
@@ -1945,7 +1949,7 @@ def _add_s4_mutations() -> None:
         "超时、502、截断、502 应写「最后一次为 502」（v4 第二节点名的序列）。")
 
     _add("S4-O30", MAIN_AGENT, "S4 证据与消息", "sameStatus 恒为真", [(
-        MSGS, "\t\tif s != t.statuses[0] {\n\t\t\treturn false\n\t\t}\n", "\t\tif false {\n\t\t\treturn false\n\t\t}\n")],
+        MSGS, "\t\tif s != t.statuses[0] {\n\t\t\treturn false\n\t\t}\n", "\t\tif false && s != t.statuses[0] {\n\t\t\treturn false\n\t\t}\n")],
         "500、502、503、504 应写「最后一次为 504」。")
 
     _add("S4-O31", MAIN_AGENT, "S4 证据与消息", "按次数触发的预算消息不说上限与「第 N+1 次没有发出」", [(
@@ -2038,8 +2042,9 @@ def _add_s4_mutations() -> None:
         "安全席：含 U+202E 的主机、带控制字符的主机都拒，且不回显。")
 
     _add("S4-U16", MAIN_AGENT, "S4 用法与基址", "回显不看主机字符集", [(
-        URL, "\tif _, host, ok := strings.Cut(echo, \"://\"); ok && plainHostText(host) {", "\tif _, host, ok := strings.Cut(echo, \"://\"); ok {")],
-        "回显只留校验过的协议、主机与端口。")
+        URL, "\tif _, host, ok := strings.Cut(echo, \"://\"); ok && plainHostText(host) {", "\tif _, _, ok := strings.Cut(echo, \"://\"); ok {")],
+        "回显只留校验过的协议、主机与端口。原替换串留着未使用的 host 而编译失败（记为 invalid）；"
+        "可达的输入是空主机而端口不合法（https://:0）：回显只剩协议，主机为空，不回显。")
 
     _add("S4-U17", MAIN_AGENT, "S4 用法与基址", "协议段的合法性检查被去掉", [(
         URL, "\tfor i := 0; i < len(s); i++ {\n\t\tc := s[i]\n\t\tswitch {\n\t\tcase c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z':\n\t\tcase i > 0 && (c >= '0' && c <= '9' || c == '+' || c == '-' || c == '.'):\n",

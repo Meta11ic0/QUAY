@@ -1,0 +1,351 @@
+{
+  "schema": 1,
+  "generated_by": "merge_results.py",
+  "table_sha256": "e856b19d52e1bc1abe405abe9b898bfaa143cfbd0f6d3705793368bdbcc33acc",
+  "counts": {
+    "killed": 348,
+    "survived": 3
+  },
+  "total": 351,
+  "equivalent": {
+    "TS-T2": "RECORD「S3 最终证据」与「等价条目」；相邻候选标签的横坐标递增，间距条件恒真",
+    "S4-J5": "入口等价：WalkStrict 拦住 null，非字符串元素在 DecodeString 返回同一句列错误（RECORD 2026-12-01；README「S4 最终结论」）",
+    "S4-O20": "入口等价：fail 的第一句 internalized 已把清单外原因码换成内部错误（RECORD 2026-12-03；README「S4 最终结论」）"
+  },
+  "rerun": [
+    "S4-J29",
+    "S4-T17",
+    "S4-T36",
+    "S4-O13",
+    "S4-O30",
+    "S4-U16",
+    "S4-T18",
+    "S4-T28",
+    "S4-O10",
+    "S4-O20"
+  ],
+  "edited_vs_frozen": [
+    "S4-J29",
+    "S4-O10",
+    "S4-O13",
+    "S4-O30",
+    "S4-T17",
+    "S4-T36",
+    "S4-U16"
+  ],
+  "reused": 341,
+  "inputs": {
+    "accepted": {
+      "path": "out/s4-resume.WqhTqt/accepted.tsv",
+      "sha256": "92dc01098f7b0d55e675b9cf021f0a532f58f959e08b46e533161d9cace43d64"
+    },
+    "results": {
+      "path": "out/s4-resume.WqhTqt/results.tsv",
+      "sha256": "17fe4147ff87060e8004100031654b4dec4dd37671d8967f62f7187106ea5389"
+    },
+    "close": {
+      "path": "out/s4-close.suVHbH/close-results.tsv",
+      "sha256": "cc70dbcba639bfc16f8f2c95f2e15ae970d696bc71b0cae077330f03a52a98a4"
+    },
+    "mutations": {
+      "path": "tools/mutation/mutations.py",
+      "sha256": "3628f85b8ee0f2000b01c916beda9f83ae201f48e667f676f181751fc0ff282d"
+    },
+    "frozen_mutations": {
+      "path": "out/s4-resume.WqhTqt/runner/mutations.py",
+      "sha256": "db032c19695394d55ad2dd42e022dc3fd06b0d4f15c80f9e16b9d5c2ed5637e1"
+    },
+    "batch_mutations": {
+      "path": "out/s4-mutation.incYVr/runner/mutations.py",
+      "sha256": "3ad9b04b3cfbee1e0cde6b278705761efc6bd979cafd74aa16b4a3cad862bf47"
+    },
+    "runner": {
+      "path": "tools/mutation/run_all.py",
+      "sha256": "07407e2a048e6b6d99c407269cf5b83eaaeea4c4af0e50bc31f98d3a32367fdb"
+    },
+    "runner_resume": {
+      "path": "out/s4-resume.WqhTqt/runner/run_all.py",
+      "sha256": "18a20ada9aaf095c77b7ebc840725e451ddc2c7b3dbd48793a69ff89c11ab78a"
+    },
+    "src_batch": {
+      "path": "out/s4-mutation.incYVr/src",
+      "sha256": null
+    },
+    "src_r0": {
+      "path": "out/r0-isolation.5Tsiv2/src",
+      "sha256": null
+    },
+    "src_resume": {
+      "path": "out/s4-resume.WqhTqt/src",
+      "sha256": null
+    },
+    "src_close": {
+      "path": "out/s4-close.suVHbH/src",
+      "sha256": null
+    },
+    "identity_resume": {
+      "path": "out/s4-resume.WqhTqt/results.tsv.checkpoint/identity.json",
+      "sha256": "08a167adcbf6cca9d825a68d19152a485b2cfad5cde2b455f24874f736a42370"
+    },
+    "identity_close": {
+      "path": "out/s4-close.suVHbH/close-results.tsv.checkpoint/identity.json",
+      "sha256": "2d9fad1ef59c422a6a56ff465163d3cf24443de9fdb75da831d3801ff83912ea"
+    },
+    "launcher_close": {
+      "path": "out/s4-close.suVHbH/close-results.tsv.launcher.json",
+      "sha256": "b337c90f44794d3176583dce827271aa8cf116617b119c9d86f5187eaf8d4ecf"
+    }
+  },
+  "definitions_sha256": "3628f85b8ee0f2000b01c916beda9f83ae201f48e667f676f181751fc0ff282d",
+  "frozen_definitions_sha256": "db032c19695394d55ad2dd42e022dc3fd06b0d4f15c80f9e16b9d5c2ed5637e1",
+  "batch_definitions_sha256": "3ad9b04b3cfbee1e0cde6b278705761efc6bd979cafd74aa16b4a3cad862bf47",
+  "runner_sha256": "07407e2a048e6b6d99c407269cf5b83eaaeea4c4af0e50bc31f98d3a32367fdb",
+  "runner_sha256_resume": "18a20ada9aaf095c77b7ebc840725e451ddc2c7b3dbd48793a69ff89c11ab78a",
+  "runner_note": "续跑用的运行器与现在的只差模块文档字符串（语法树指纹相同）",
+  "launcher_sha256": "073d7eeee10239e142970b7a06dc0b73c878d82de3f4cd9dc67472826eda82ee",
+  "source_groups": {
+    "236": {
+      "items": 234,
+      "source": "out/s4-mutation.incYVr/src",
+      "fingerprint": "03723527692a7c746d610b16f4b9570257432a1acc0022657d7afaca09357b80"
+    },
+    "236-r0": {
+      "items": 2,
+      "source": "out/r0-isolation.5Tsiv2/src",
+      "fingerprint": "5300037de3f871391154268f5d0e67fa09e0154dc84472ecba4bfca4ba735405",
+      "ids": [
+        "S4-J23",
+        "S4-J24"
+      ],
+      "note": "R0-1 之后的夹具；与 236 组的快照只差 internal/domain/jsonx_kind_test.go"
+    },
+    "115": {
+      "items": 115,
+      "source": "out/s4-resume.WqhTqt/src",
+      "fingerprint": "5300037de3f871391154268f5d0e67fa09e0154dc84472ecba4bfca4ba735405",
+      "identity": {
+        "schema": 1,
+        "source": "5300037de3f871391154268f5d0e67fa09e0154dc84472ecba4bfca4ba735405",
+        "runner": "18a20ada9aaf095c77b7ebc840725e451ddc2c7b3dbd48793a69ff89c11ab78a",
+        "definitions": "db032c19695394d55ad2dd42e022dc3fd06b0d4f15c80f9e16b9d5c2ed5637e1",
+        "selected": [
+          "S4-J25",
+          "S4-J26",
+          "S4-J27",
+          "S4-J28",
+          "S4-J29",
+          "S4-J30",
+          "S4-J31",
+          "S4-J32",
+          "S4-J33",
+          "S4-T1",
+          "S4-T2",
+          "S4-T3",
+          "S4-T4",
+          "S4-T5",
+          "S4-T6",
+          "S4-T7",
+          "S4-T8",
+          "S4-T9",
+          "S4-T10",
+          "S4-T11",
+          "S4-T12",
+          "S4-T13",
+          "S4-T14",
+          "S4-T15",
+          "S4-T16",
+          "S4-T17",
+          "S4-T18",
+          "S4-T19",
+          "S4-T20",
+          "S4-T21",
+          "S4-T22",
+          "S4-T23",
+          "S4-T24",
+          "S4-T25",
+          "S4-T26",
+          "S4-T27",
+          "S4-T28",
+          "S4-T29",
+          "S4-T30",
+          "S4-T31",
+          "S4-T32",
+          "S4-T33",
+          "S4-T34",
+          "S4-T35",
+          "S4-T36",
+          "S4-T37",
+          "S4-T38",
+          "S4-T39",
+          "S4-O1",
+          "S4-O2",
+          "S4-O3",
+          "S4-O4",
+          "S4-O5",
+          "S4-O6",
+          "S4-O7",
+          "S4-O8",
+          "S4-O9",
+          "S4-O10",
+          "S4-O11",
+          "S4-O12",
+          "S4-O13",
+          "S4-O14",
+          "S4-O15",
+          "S4-O16",
+          "S4-O17",
+          "S4-O18",
+          "S4-O19",
+          "S4-O20",
+          "S4-O21",
+          "S4-O22",
+          "S4-O23",
+          "S4-O24",
+          "S4-O25",
+          "S4-O26",
+          "S4-O27",
+          "S4-O28",
+          "S4-O29",
+          "S4-O30",
+          "S4-O31",
+          "S4-O32",
+          "S4-O33",
+          "S4-O34",
+          "S4-U1",
+          "S4-U2",
+          "S4-U3",
+          "S4-U4",
+          "S4-U5",
+          "S4-U6",
+          "S4-U7",
+          "S4-U8",
+          "S4-U9",
+          "S4-U10",
+          "S4-U11",
+          "S4-U12",
+          "S4-U13",
+          "S4-U14",
+          "S4-U15",
+          "S4-U16",
+          "S4-U17",
+          "S4-U18",
+          "S4-U19",
+          "S4-U20",
+          "S4-U21",
+          "S4-U22",
+          "S4-U23",
+          "S4-G1",
+          "S4-G2",
+          "S4-G3",
+          "S4-G4",
+          "S4-G5",
+          "S4-G6",
+          "S4-G7",
+          "S4-G8",
+          "S4-G9",
+          "S4-G10"
+        ],
+        "baseline": true,
+        "go": {
+          "CGO_ENABLED": "1",
+          "GOARCH": "amd64",
+          "GOEXPERIMENT": "",
+          "GOFLAGS": "-buildvcs=false -p=1",
+          "GOOS": "linux",
+          "GOVERSION": "go1.25.14"
+        },
+        "go_path": "/usr/local/go/bin/go",
+        "limits": {
+          "memory.max": "2147483648",
+          "memory.swap.max": "0",
+          "pids.max": "128"
+        }
+      },
+      "note": "systemd scope 里跑的（R0-2 的 run_limited.sh）"
+    },
+    "10": {
+      "items": 10,
+      "source": "out/s4-close.suVHbH/src",
+      "fingerprint": "332a79fb438739128a5f6719933fa6f99ecb3a3075a082eeedca901dbc5871e8",
+      "identity": {
+        "schema": 1,
+        "source": "332a79fb438739128a5f6719933fa6f99ecb3a3075a082eeedca901dbc5871e8",
+        "runner": "07407e2a048e6b6d99c407269cf5b83eaaeea4c4af0e50bc31f98d3a32367fdb",
+        "definitions": "3628f85b8ee0f2000b01c916beda9f83ae201f48e667f676f181751fc0ff282d",
+        "selected": [
+          "S4-J29",
+          "S4-T17",
+          "S4-T18",
+          "S4-T28",
+          "S4-T36",
+          "S4-O10",
+          "S4-O13",
+          "S4-O20",
+          "S4-O30",
+          "S4-U16"
+        ],
+        "baseline": true,
+        "go": {
+          "CGO_ENABLED": "1",
+          "GOARCH": "amd64",
+          "GOEXPERIMENT": "",
+          "GOFLAGS": "-buildvcs=false -p=1",
+          "GOOS": "linux",
+          "GOVERSION": "go1.25.14"
+        },
+        "go_path": "/usr/local/go/bin/go",
+        "limits": {
+          "memory.max": "2147483648",
+          "memory.swap.max": "0",
+          "pids.max": "128"
+        }
+      },
+      "launcher": {
+        "launcher": "run_docker.sh",
+        "launcher_sha256": "073d7eeee10239e142970b7a06dc0b73c878d82de3f4cd9dc67472826eda82ee",
+        "runner_sha256": "07407e2a048e6b6d99c407269cf5b83eaaeea4c4af0e50bc31f98d3a32367fdb",
+        "definitions_sha256": "3628f85b8ee0f2000b01c916beda9f83ae201f48e667f676f181751fc0ff282d",
+        "image": "golang:1.25.14-bookworm",
+        "image_id": "sha256:3b4a11519ad929d1e1d261a12cff056f0c85b735253d7d861346b9c6f8b36437",
+        "image_tools_sha256": [
+          {
+            "sha256": "9347e73e5188af1ef4c2046cbc9c985473f0155c187d4005ae44c21b300062eb",
+            "path": "/usr/local/go/bin/go"
+          },
+          {
+            "sha256": "7c4c460753bc9cff43a87858b9510fbc82daeeb05ddf8afd6c4518b6dc6d5497",
+            "path": "/usr/local/go/pkg/tool/linux_amd64/compile"
+          },
+          {
+            "sha256": "015cf2fd944baacd26cdc30722b61c5abf4979c1feedce9cf984412c6aba1346",
+            "path": "/usr/local/go/pkg/tool/linux_amd64/link"
+          },
+          {
+            "sha256": "59a0b075af71587b362ad2f8fd692607460bf3908e8490042413cad4e27ae025",
+            "path": "/usr/local/go/bin/gofmt"
+          }
+        ],
+        "container_id": "62fc01834a407b73458d75f815e4276784a9ac3f65f8b1ef184dc26acafbca78",
+        "boot_id": "21c4a832-65d3-420f-8267-4e66c41f401b",
+        "started_at": "2026-12-04T02:18:20Z",
+        "ended_at": "2026-12-04T02:24:18Z",
+        "seconds": 358,
+        "exit_code": 0,
+        "container_state": "oom_killed=false exit_code=0 error= finished_at=2026-12-04T02:24:18.90135283Z removed=true",
+        "arguments": "--src /home/zxz/personal/quay/out/s4-close.suVHbH/src --only S4-J29,S4-T17,S4-T36,S4-O13,S4-O30,S4-U16,S4-T18,S4-T28,S4-O10,S4-O20 --out /home/zxz/personal/quay/out/s4-close.suVHbH/close-results.tsv "
+      },
+      "note_receipts": "回执只保留每个子命令输出的头 24 KiB 与尾 8 KiB，panic 的筛查只覆盖这部分；T36 的失败用例很多，输出被截断过",
+      "patched_tests": [
+        "internal/source/okx/client_test.go",
+        "internal/source/okx/history_test.go",
+        "internal/wire/wire_test.go"
+      ],
+      "note": "续跑快照加测试补丁，三个测试文件只增不删；硬限额容器里跑的（run_docker.sh）"
+    }
+  },
+  "limits": {
+    "memory.max": "2147483648",
+    "memory.swap.max": "0",
+    "pids.max": "128"
+  }
+}

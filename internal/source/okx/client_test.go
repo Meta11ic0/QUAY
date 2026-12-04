@@ -455,6 +455,19 @@ func TestDownloadRetryAfter(t *testing.T) {
 	}
 }
 
+// HTTP 200 上的业务码 50011 带过长的 Retry-After：与 429 上的同样情形一致，立即失败，恰一次请求、不睡。
+func TestDownloadBusinessRateLimitWithTooLongRetryAfter(t *testing.T) {
+	runBoth(t, func(t *testing.T, h2 bool) {
+		r := newRig(t, h2, series(m(0), 3), smallLimits())
+		r.ex.Script[1] = script{Header: map[string]string{"Retry-After": "61"}, Body: []byte(`{"code":"50011","msg":"Too Many Requests"}`)}
+		res, fault := r.run(t, m(0), m(3))
+		f := wantFault(t, res, fault, domain.ReasonUpstreamRateLimited, 3)
+		if r.ex.Hits() != 1 || len(r.clock.Slept()) != 0 || !strings.Contains(f.Message, "Retry-After 要求等待 61 秒，超过 60 秒上限；不重试；") {
+			t.Errorf("业务码 50011 的 61 秒应立即失败且不睡: 命中 %d、睡眠 %v、消息 %s", r.ex.Hits(), r.clock.Slept(), f.Message)
+		}
+	})
+}
+
 // 三种上限都是恰等允许、多一拒绝；读到「上限加一字节」即停；尝试次数上限含重试，第 N+1 次不发。
 func TestDownloadLimits(t *testing.T) {
 	bars := series(m(0), 12)

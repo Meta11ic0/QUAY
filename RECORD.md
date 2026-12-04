@@ -3426,3 +3426,149 @@ S4-J29 异常复核。运行输出保留在 `out/s4-resume.WqhTqt/runner/logs/S4
 6. 改完之后、正式复跑之前：用当前的补丁与脚本把十项完整预演一次（当前版本只有 T18 一项完整跑过），或直接正式复跑并核对源码指纹为 `47adbcb5…`；T36 的完整输出在正式复跑后单独跑一次，核对 panic 等标记为 0，记入 RECORD。
 
 **S7 遗留清单再加两条**：`yOnAxis` 在上下界相等时除零；C4 的恐慌点在测试辅助函数 `review_test.go:884`。
+
+### S4-5 实施：条件落实、正式复跑与合并（2026-12-04 09:35–10:45；北京时间；四席复核前）
+
+**当前状态一句话**：S4-5 已按两轮评审的结论实施完毕——测试补丁与清单修订落到工作区，在新的证据目录正式复跑十项（killed 9、survived 1），合并得恰 351 个唯一编号、348 killed、3 survived，`tools/mutation/README.md` 与 PLAN 的对应段落已合成。**四席复核尚未进行**：PLAN 状态表里 S4 的一行与「当前接手点」没有改，`tools/mutation/pending-s4-5/` 没有删，工作区改动没有提交。
+
+**环境**：WSL 没有重启，boot 仍是 `21c4a832-65d3-420f-8267-4e66c41f401b`；HEAD `dd54f8f`，工作区与上一条记录一致。inotify 监视配额仍被占满，硬限额继续走容器。别的会话在跑 VoyageFeed 的测试，重任务错峰；正式复跑开始时 MemAvailable 16476MiB。镜像 `golang:1.25.14-bookworm`（`sha256:3b4a11519ad929d1…`）内 go、compile、link、gofmt 的 sha256 与宿主上逐个相同（`9347e73e5188af1e`、`7c4c460753bc9cff`、`015cf2fd944baacd`、`59a0b075af71587b`）。
+
+**一、实施待办六条的落实**（上一节末尾；指纹以工作区为准）：
+
+1. `run_docker.sh`（`073d7eeee10239e1…`）：启动记录改用 `json` 模块写，`container_state` 与 `arguments` 里的引号、反斜杠都是合法转义（安全席 E1）；给 HUP、INT、TERM 设 trap，退出 129、130、137、143 都提示续跑；取工具链指纹的容器加 `--init --security-opt no-new-privileges --memory=64m --memory-swap=64m --pids-limit=16`；挂载收窄为运行器目录、源码（只读）、`GOCACHE` 与锁文件，输出在运行器目录之外时另挂其父目录。验证见本节「七」的替身测试与中断测试。真实中断共两次，都是启动脚本退出 130、容器退出 130、启动记录写出、容器与 cidfile 已清理：09:56 的一次在 `out/s45-probe-v4.B5Zq1o/` 的 `int3`（启动记录 13 秒；那次把结束的秒数打在了标准输出，没有落盘）；10:46 的一次见「七」，发出信号后 0.72 秒结束。同一目录的 `int`、`int2` 是前两次尝试，信号没有发到目标（测试的写法问题：复合命令被整体后台化、`setsid` 后 `$!` 不是目标进程），运行器照常跑完（退出 0，61 秒与 57 秒），不算中断证据。
+2. `merge_results.py`：加启动记录的断言——`launcher_sha256` 等于同目录的 `run_docker.sh`、记录与结果同名、结果旁没有另存的记录、`arguments` 不含 `--check`、容器 `exit_code` 为 0 且 `oom_killed=false`。反例见「七」。
+3. `patch_notes.py`（`551aa7b4eb2f37ea…`）：S4-J5 的备注改成「原预期由黄金杀死，实测入口等价」；T17 标题改「证书错误识别恒假」，S4-J5、S4-O20 的标题加「【等价，存活】」。
+4. `patch_tests.py`（`1d18fcbf8812e2cd…`）：说明里「四处」改「七处」；`TestRejectURLKeepsHostGate` 的注释写明三点（函数自身的出口自检、公开入口今天测不到、不用于任何等价登记）。这两行注释使补丁后的快照指纹从 `47adbcb5aa20522d…`（v3、v4 预演）变成 `332a79fb43873912…`，两份快照只差 `history_test.go` 的这两行（`diff -rq` 实测）。产品席第二轮的第三条条件要求的是前者；差异来自落实它自己另一条条件，属预期。
+5. 两份文字草稿按五处修订；正式文字已合成，草稿目录待复核后删除。
+6. 新增 `t36_full_output.sh`（`f893cc5b1d8a0761…`）：对一份快照施加一个变异，在同样的限额与安全选项下跑完整的 `go test`，输出不截断地落盘并打印一行统计。
+
+**v5 预演**（`out/s45-probe-v5.ZyQwPG/`，10:00–10:07，当前版本的脚本与补丁）：`--check` 十项 ok、不留启动记录；基线全绿 32.95 秒；十项 killed 9、survived 1（O20），330 秒，退出 0；十一份回执无 `panic:`、`SIGSEGV`、`fatal error:`，OOM 事件 0；T36 完整输出 329024 字节、218 条 FAIL、三种标记 0。预演结果不并入正式证据。
+
+**二、落到工作区**（10:12）：`patch_tests.py` 对仓库根——「已写入 3 个文件、7 处」，`internal/wire/wire_test.go` 增 59 行、`internal/source/okx/history_test.go` 增 22 行、`internal/source/okx/client_test.go` 增 13 行，删除都是 0；`patch_defs.py`（`6e78a328ee1b17ad…`）与 `patch_notes.py` 对 `tools/mutation/mutations.py`——6 处与 5 处，清单指纹 `3628f85b8ee0f200…`；`run_docker.sh`、`t36_full_output.sh`、`merge_results.py` 复制进 `tools/mutation/`。`gofmt -l` 无输出，三个脚本的 Python 语法通过；三个测试文件、`mutations.py`、`run_docker.sh` 与 v5 预演目录里的版本逐字节相同。
+
+**三、重建与工作区的全量测试**：
+
+- `GOTOOLCHAIN=local go build -o bin/quay ./cmd/quay`：退出 0，`bin/quay` 12656330 字节，sha256 `6122174fd5a17f2d…`。
+- 全量测试第一次**退出 1**（37 秒）。失败的包是 `example.com/quay/out/s45-probe.f4JlXT/j29/domain`：`./...` 把 12-03 的 J29 探针残留（施加了变异的 domain 包副本，没有自己的 `go.mod`）当成了主模块的包，失败的 4 个用例正是变异下应当失败的截断用例；项目自身的 13 个包全部 ok。处置：不删证据，把 `j29` 改名为 `_j29`（Go 的 `./...` 忽略下划线开头的目录），`go list ./...` 里 `out/` 下的包数由 1 变 0。
+- 重跑：`unshare -Urn` 隔离网络（只留回环，代理指向不可达地址），`GOMAXPROCS=2 go test -count=1 -p=1 ./...`——13 个包全部 ok，**退出 0**，32 秒。工作区含 S5、S6，S6 的补丁由此有了全量离线测试通过的证据（不等于 S6-4 完成）。
+- 普通用户在宿主上 `go test -count=1 -run TestFetchDirectoryErrors ./cmd/quay/`（`unshare -Urn` 下是 root，这个用例会跳过需要非 root 的子用例）：六个子用例全过，退出 0。
+- `go vet ./...` 退出 0；`gofmt -l cmd internal` 无输出。
+
+**四、正式复跑**（证据目录 `out/s4-close.suVHbH/`，3.4 MB）：
+
+- 源码 `src/`：`cp -a out/s4-resume.WqhTqt/src` 后施加 `patch_tests.py`（三个补丁脚本的副本留档在 `patch/`）。与续跑快照只差三个测试文件（`diff -rq` 实测），这三个文件与工作区逐字节相同。运行器 `runner/`：`mutations.py`（`3628f85b8ee0f200…`）、`run_all.py`（`07407e2a048e6b6d…`）、`run_docker.sh`（`073d7eeee10239e1…`）。
+- `--check`（10:17:50，`check.log`，sha256 `48264024059d00b1…`）：十项全 ok，19 秒，**退出 0**，没有留下启动记录。
+- 正式运行（10:18:19–10:24:19，`run.log`，sha256 `aa19d386e999cec2…`）：基线全绿 31.9 秒；十项 **killed 9、survived 1（S4-O20）**，326 秒；**运行器退出 0**，全程 360 秒。`close-results.tsv`（sha256 `cc70dbcba639bfc1…`）。启动记录 `close-results.tsv.launcher.json`（sha256 `b337c90f44794d31…`）：容器 358 秒、`exit_code` 0、`oom_killed=false`、`removed=true`；`launcher_sha256` 等于仓库里的 `run_docker.sh`。`identity.json`：source `332a79fb43873912…`、runner `07407e2a048e6b6d…`、definitions `3628f85b8ee0f200…`、selected 恰为十项、baseline true、限额 `memory.max=2147483648`、`memory.swap.max=0`、`pids.max=128`。
+- 十一份回执（基线加十项，各一次尝试）：`panic:`、`SIGSEGV`、`fatal error:` 都是 0；`scope_oom` 与 `scope_oom_kill` 都是 0；九项 killed 的原始输出都有 `_test.go:行号` 的断言消息；O20 survived；基线 survived（全绿）。各项首条断言：J29 `fetch_test.go:908`（消息应截在 1024 字节以内）；T17 `fetch_k03_test.go:797`（位置应是最后一次尝试）；T18 子进程 `wire_test.go:130`（「偏移非零的 GMT 不得采纳（差 45 秒的写法）: {Kind:2 Wait:45s …}」，父进程在 `wire_test.go:153` 报子进程失败）；T28 `client_test.go:464`（应以 upstream_rate_limited 失败，却成功了）；T36 `fetch_cli_test.go:309`；O10、O13 `fetch_k03_test.go:797`；O30 `fetch_k03_test.go:805`；U16 `history_test.go:89`（回显不该出现）。U16 的归因里公开入口 `TestParseBaseURLRejects/https://:0` 与 `…/https://:` 两行都在，同包用例 `TestRejectURLKeepsHostGate` 也在。回执里容器的累计峰值最大 600469504 字节（U16，约 573 MiB；含页缓存，是各项的上界）。
+- **T36 完整输出**（10:25，`t36_full_output.sh`，`t36-full.log` 328934 字节，sha256 `bc6158dc6613eba4…`）：`go_test_exit=1`、218 条 FAIL、`panic=0`、`sigsegv=0`、`fatal_error=0`，25 秒；cidfile 无残留，本次容器已删除。归因 218 条，分属 29 个顶层用例（`cmd/quay` 12 个、`internal/source/okx` 16 个、`internal/wire` 1 个）。
+
+**五、合并**：
+
+- **第一次（10:26，在证据目录里）退出 0，但输出作废**：计数 351、348／3，表 sha256 `3589bbe8240cad58…`。独立核对发现「证据路径」一列有两种基准：批跑 234 项照抄旧表，相对仓库根；十项与 115 项是脚本现算的，带 `../`。原因是 `merge_results.py` 第 25 行 `ROOT = Path(__file__).resolve().parent.parent`，注释写「仓库根」，实际是 `tools/`。订正：改成 `parents[2]`，并加防呆——推出的仓库根里找不到 `go.mod` 与 `tools/mutation/run_all.py` 就退出 1（实测把脚本挪到证据目录下与 `tools/.merge-guard-probe/` 下，都退出 1、未写文件）。脚本指纹由 `539cd7037d75730a…` 变为 `f5ee0dced079767f…`。第一次的输出移入 `out/s4-close.suVHbH/superseded/` 留档（附说明）。合并脚本的断言与数据没有变，只改了路径的基准。
+- **第二次（证据目录）退出 0**：表 sha256 `e856b19d52e1bc1a…`，identity `f0401a9fa444aefa…`。独立核对：证据路径去重 32 个，没有带 `../` 或绝对路径的，相对仓库根全部存在；identity 的 15 个输入条目路径相对仓库根、全部存在、文件指纹与现算一致。
+- **第三次（入库 `tools/mutation/`）退出 0**：与前一次的两份文件逐字节相同。随后原样再跑一次，被拒绝（退出 1，「目标已存在，不覆盖」）。
+- **合并表的独立核对**（不只信脚本自己的断言）：351 行、351 个唯一编号；killed 348、survived 3，没有 invalid、error；存活恰为 TS-T2、S4-J5、S4-O20，等价说明只在这三行；来源 234、2、105、10；源码组 236、236-r0、115、10；没有缺归因的 killed；「原状态」与「状态」不同的恰是九项（J29 error→killed，T17、T36、O13、O30、U16 invalid→killed，T18、T28、O10 survived→killed），O20 不变。四组源码指纹：236 组 `03723527692a7c74…`，236-r0 组与 115 组同为 `5300037de3f87139…`，10 组 `332a79fb43873912…`。
+
+**六、文档**：
+
+- `tools/mutation/README.md`（sha256 `d3f6187e4a8d2a52…`，323 行）：订正目录内容表（删去不存在的 `src/`、`logs/`、`SHA256SUMS`，加入五个新文件与两份合并产物）与「其他约定」两处（并行度上限 1、状态取值加 `resource`）；新增「启动器」「S4 最终结论」「合并」「all-results-s4.tsv 各列」四节；「运行 S4」改写在证据目录里跑的做法并写明 12-04 的实际命令；文末补入库清单与四组证据目录。「来源」一列按表里的实际取值描述（`accepted（11-30 批跑 234 项）` 等）。
+- `PLAN.md`（sha256 `800ec7e81546b1ef…`）：S4-5a 一行（J29 的换行已随 `6b6a370` 提交）、S4-5f 一行（分歧 D2 的收敛措辞）、S4-5g 一行（测试席与产品席第二轮的写法）、「S4-5 十项异常收尾」末尾的复用条件、「测试怎么跑」第 3、4、5 条。状态表 S4 行与「当前接手点」待复核通过后再改。
+
+**七、留档的检查脚本**（`out/s4-close.suVHbH/checks/`；上午做替身与反例时没有把产物单独留下，复核前重做并留档）：
+
+- `launcher_stub_test.py`（`cf4eda79ae4daaed…`，日志 `launcher-stub.log`）：假的 `docker` 顶在 PATH 前，不启动任何真实容器。40 项检查全过，退出 0——容器状态带引号与反斜杠时启动记录是合法 JSON 且原文保留；`--check` 不写记录；同名记录已存在时另存且原记录不变；六个校验分支都退出 2、不写记录、不留 cidfile；容器退出 137 时脚本退出 137 并提示 `--resume`；收尾时容器还在跑则先停再读状态。第一遍有一项不过，是替身把镜像名也当成了 `sha256sum` 的参数（真实 docker 不传镜像名），改替身后通过，启动脚本本身没有问题。
+- `merge_negative_test.py`（`fc88e672c8d76a3f…`，日志 `merge-negative.log`）：正例退出 0，产出的表与入库的逐字节相同；14 个反例各自命中目标断言、退出 1、不写文件（目标已存在；启动脚本指纹不符；结果旁多一份启动记录；记录对应的是校验；容器没有正常结束；回执带 panic；回执没有断言消息；O20 改成 killed；十项归因不符；基线不绿；限额被改；沿用的 S4-J1 定义变过；补丁删了一行；115 组里 S4-J25 的归因不符）。
+- `readme_check.py`（`c1248421d4b34712…`）：README 的表格列数一致、代码围栏成对、目录内容表列出的 9 个文件都在，退出 0。
+- `launcher_interrupt_test.py`（`87106ccaeebf1be9…`，日志 `launcher-interrupt.log`）：真实的容器，用 `interrupt-work/` 下的运行器副本，`--src` 指向证据目录的只读快照，不碰正式运行的 `runner/logs/` 与回执。只选一项，12 秒时（基线跑到一半）向启动脚本的进程组发 SIGINT。10 项检查全过，退出 0：中断前容器在运行；启动脚本退出 130，发出信号后 0.72 秒结束；启动记录 `exit_code` 130、容器退出 130 并已删除、有续跑提示；cidfile 已清理；基于该镜像的容器清单与开始前相同；被打断的那一项没有留下逐项日志。事后复核正式证据：`close-results.tsv`、启动记录与 `run.log` 的指纹不变，结果旁仍只有一份启动记录。
+
+**待办**：四席按实测证据复核（合并脚本仓库根基准的订正一并复核）→ 通过后改 PLAN 状态表 S4 行与「当前接手点」、删除 `tools/mutation/pending-s4-5/`、本地提交（不 push）。复核提出实质修改时，受影响的证据要重做。
+
+**S7 遗留清单再加一条**：`out/` 下的源码副本没有自己的 `go.mod` 时会被 `./...` 当成主模块的包（今天的 `j29` 探针）。以后探针用的源码副本要带 `go.mod` 或放在下划线开头的目录下；跑 `go test ./...` 之前先看 `go list ./...` 里有没有 `out/` 下的包。
+
+### S4-5 实施后复核与收尾（2026-12-04 10:55–12:50；北京时间）
+
+**复核的版本**：四席第一轮复核的是同一版本——README `d3f6187e4a8d2a52…`（323 行）、`merge_results.py` `f5ee0dced079767f…`、PLAN `800ec7e81546b1ef…`；启动脚本、运行器、清单与合并产物同上一节。每席只读，实验在 `/tmp/<席名>-review-s45/` 下，都没有启动容器；各席复核前后 `git status --short` 都是 19 项。
+
+**第一轮（各席独立）**：
+
+- **开发席：通过**，无阻塞、无条件。补丁与清单等于评审定稿（相对第二轮评审版只有约定的三处：T18 的 45 秒输入挪到最前、U16 用例的三点注释、J5 备注的措辞）；三个脚本的实现与证据相符；十一份回执、启动记录、identity 与合并表一致；按 README 的命令重跑合并，相对与绝对两种写法都与入库的逐字节相同；T36 完整输出的 218 条 FAIL 与回执归因是同一集合。另提六条建议。
+- **测试席：有条件通过**。条件 **C1**：合并脚本对沿用的 115 项只比对归因、不比对状态——它把 `results.tsv` 里 J29 的旧状态改成 timeout、T18 的改成 invalid，两次都退出 0 并写出表（入库的表本身没错，115 行的状态与归因它逐行核对过）。它另补做 13 个反例，除 C1 的两个外都被现有断言拦下；在正式快照的 `/tmp` 副本上重放 T18、T28、U16（`-race`），失败行相同；新增用例 `-race -count=3 -shuffle=on` 通过。另提四条建议。
+- **安全席：通过**，无阻塞、无条件。E1 已落实（自备替身让容器状态与参数同时带引号、反斜杠、换行、制表符，记录是合法 JSON、原文保留）；向启动器进程组发 INT、TERM、HUP 分别退出 130、143、129，记录写出、有续跑提示、cidfile 已清；工具链容器的限额与挂载收窄落实；`t36_full_output.sh` 的限额与安全选项相同。含空白的路径不校验一事判为 S7 遗留。另提五条建议。它指出收尾顺序与主 Agent 委托里的描述有一处出入：实际是「停 → 读状态 → 删容器 → 写记录」，状态在删除前已读到，可以接受。
+- **产品席：有条件通过**。三条条件都是 README 文字与实物不符（见下）。**确认上一节 (A)**：正式源码指纹 `332a79fb…` 满足它的条件——差异只有 `history_test.go:82–83` 的两行注释，内容正是它要求的三个点；它用合并脚本的算法重算了三份快照。**更正自己第二轮的错数**：QS-Q25 的完整编号是 `QS-Q25-price-axis-excludes-fills`，它当时按裸编号查漏了。
+- 第一轮没有席间分歧。条件与建议都落在合并脚本与文档上，没有一项要求重跑变异或重新生成合并表。
+
+**主 Agent 的核实**：
+
+- 「另有四项」按编号是五个：批跑日志（`out/s4-mutation.incYVr/runner/logs/`）里输出含 `panic:` 的编号是 C4、O1、O2、O7、QS-Q25-price-axis-excludes-fills、S4-J4、X-failed-at-minus-one，115 组回执里是 S4-O21。其中没有断言消息的是 O7、X-failed-at-minus-one（批跑日志）与 S4-O21（回执里断言消息 0 行，它的 3 条 `killed_by` 是 panic 连带失败的用例）；其余五个带断言消息。README 照此订正。
+- 运行器的超时是 `TEST_TIMEOUT = 180`、`BUILD_TIMEOUT = 180`；README 原写 900 秒，是 S3 时期的数。
+
+**收尾修改**（12:20–12:42）：
+
+1. `merge_results.py`（不在任何一次运行的执行身份里）：`f5ee0dced079767f…` → `677d54b503ec2088…` → **`f340c06d6272c462…`**。
+   - **C1**：沿用的 115 项，表上的状态须等于回执里最后一次尝试的状态（第 216–222 行）。
+   - 防呆改成只认位置：`HERE = Path(__file__).resolve().parent`、`ROOT = HERE.parent.parent`，`HERE != ROOT / "tools" / "mutation"` 或仓库根下没有 `go.mod` 就退出，消息「这个脚本要在仓库的 tools/mutation/ 下运行（现在在 …）」。实测副本放在 `tools/<其它目录>/`、证据目录下、仓库根下、`/tmp` 下，都是退出 1、这句话、没有回溯、未写文件。订正之前，第一版防呆只看推出的仓库根下有没有 `go.mod` 与 `tools/mutation/run_all.py`：上一节括号里的两次实测把副本放在两层子目录下（`merge-guard-probe/a/b/` 与 `.merge-guard-probe/x/y/`），退出 1 来自第一版防呆（当时的输出是它的消息）；开发席复核的是只放一层的情形（如 `tools/.x/`），推出的仓库根是对的，防呆没有触发，退出 1 来自比对同目录 `run_docker.sh` 时的 `FileNotFoundError` 回溯（未写文件）。两种情形订正后都是同一句话。主 Agent 在确认轮的委托里曾把前一种情形概括成「当时那两次都是防呆触发」而没有说清位置，开发席据此提出异议；按上面的写法写准后双方确认。
+   - 同目录 `run_docker.sh` 的存在性包成断言。
+   - 全部 351 行的证据路径必须以 `out/` 开头（批跑项照抄旧表的路径也过这一关），在写文件之前。
+   - 镜像内工具链指纹：路径集合须等于常量 `IMAGE_TOOLS`（go、compile、link、gofmt 四个，与 `run_docker.sh:91–92` 逐字相同），且与宿主上的同名文件逐个指纹相同；宿主升级 Go 之后这条会失败。
+   - 第 25 行注释订正（脚本文件的上三级父目录，也就是本目录的上两级，是仓库根）。
+   - 输出不变：用修改后的脚本再合并三次（`checks/merge-after-review.*`、`checks/merge-final.*`），表与 identity 都与入库的逐字节相同。
+2. `README.md`：`d3f6187e…` → `6b6e5b6f…` → `f1f5b64c…` → **`5447e518d157fdc7…`**（325 行），共 13 处——产品席的三条条件与三条建议；安全席的「不含空白」加注（脚本只检查是不是绝对路径）；两句使用约定（被整容器打断过的输出不能用于合并；`t36_full_output.sh` 不取锁、不要与变异运行同时跑）；「杀死它的用例」的先后次序每次可能不同、按集合比较；「合并」一节的断言清单同步。`checks/readme_check.py` 退出 0。
+3. `PLAN.md`「测试怎么跑」第 4 条加「，要用于合并的结果须换新的输出路径完整重跑」，指纹 `60245309aaec5537…`。
+4. 留档反例脚本 `checks/merge_negative_test.py`（`f66b1a30b9c37169…`，日志 `454acad28aa2f03e…`）：14 个反例扩到 23 个，70 项检查全过、退出 0。新增：115 项缺回执、115 项状态不符、十项里一个编号两次尝试、批跑项的证据路径加 `../` 前缀、工具链指纹只有三项、与宿主不符、换成 `/etc` 下四个文件、脚本被挪到 `tools/mutation/` 以外、十项缺一份回执。
+5. **没有动的**：`run_docker.sh`（`073d7eeee10239e1…`）、`run_all.py`（`07407e2a048e6b6d…`）、`mutations.py`（`3628f85b8ee0f200…`）、`t36_full_output.sh`（`f893cc5b1d8a0761…`）、入库的 `all-results-s4.tsv`（`e856b19d52e1bc1a…`）与 `.identity.json`（`f0401a9fa444aefa…`）。
+
+**收尾确认（第二轮）与分歧 D3**：
+
+- **测试席**：**确认** C1 已落实。另提一条加固——「恰为四项」只数不同路径，没钉住是哪四个（它把四项换成 `/etc/hostname` 等四个文件、指纹照实填，合并仍通过）。采纳并照它给的写法钉住路径、把「换成别的四个文件」补成反例之后，它**再确认**。顶层目录下 `parents[1]` 会抛 IndexError 是它指出的小瑕疵，改用 `parent.parent` 后实测 `/tmp` 下也是同一句消息。
+- **产品席**：**确认**三条条件、两句约定与 PLAN 的半句、其余无异议；独立再合并一次，产物与入库逐字节相同。
+- **安全席**：**确认**五条建议与「空白路径」的处置、合并脚本的其它改动无异议；提醒 S7 遗留条目要真正写进仓库的记录（见下面的合并版清单）。
+- **开发席**：六条建议里四条**确认**；两条只对措辞不确认——
+  - **D3**（产品席、开发席）：README「启动器」里被整容器打断过的输出为什么不能合并。产品席给的措辞是「续跑后同一编号会留下两次尝试的回执，结果旁还会多一份启动记录」；开发席指出被打断的那一项不写回执，续跑后只有一次尝试。主 Agent 核实：运行器每一项跑完才写回执（`run_all.py:604–610`），中断测试留下的 checkpoint 里只有 `identity.json`；拒绝它的是启动记录的三条断言（`merge_results.py:239`、`251`、`253`：同名记录记的是中断那一次的退出码，续跑的记录只能另存）。订正为开发席的替换文字：「被整容器打断过的输出不能用于合并：结果旁的启动记录记的是中断那一次的退出码，续跑的记录只能另存，合并脚本都会拒绝。要合并就换新的输出路径完整重跑。」产品席与开发席**各自确认了这同一句**（产品席说明原句是它写错的）。结论与 PLAN 的半句不变。
+  - RECORD 里的归因句：按上文「收尾修改」第 1 条写准后**确认**（半句「`go.mod` 与 `tools/mutation/run_all.py`」是它请补全的）。
+- **收敛情况**：四席的收尾确认都已返回，没有未收敛的分歧。D3 双方确认同一句；C1 与加固由提出方确认。各席没能验证的项一致：真实容器下的 `run_docker.sh`、`t36_full_output.sh` 与真实中断测试都没有重跑（约束不许启动容器），只核对了产物与留档；启动脚本自己的逻辑由替身测试覆盖。
+
+**两件记录（测试席的关闭条件）**：
+
+1. 工作区全量测试的确切命令（上一节「三」只写了要点）。`unshare -Urn` 里回环默认是 down，测试席第一次没把回环置 up 时全量退出 1；要先 `ip link set lo up`：
+   ```bash
+   cd /home/zxz/personal/quay && export PATH=/usr/local/go/bin:$PATH GOTOOLCHAIN=local GOPROXY=off GOFLAGS=-buildvcs=false GOMAXPROCS=2
+   unshare -Urn sh -c 'ip link set lo up; cd /home/zxz/personal/quay && export PATH=/usr/local/go/bin:$PATH GOTOOLCHAIN=local GOPROXY=off GOFLAGS=-buildvcs=false GOMAXPROCS=2 HTTP_PROXY=http://127.0.0.1:1 HTTPS_PROXY=http://127.0.0.1:1 ALL_PROXY=http://127.0.0.1:1 NO_PROXY= http_proxy=http://127.0.0.1:1 https_proxy=http://127.0.0.1:1 all_proxy=http://127.0.0.1:1 no_proxy= && go test -count=1 -p=1 ./...'
+   env -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY -u http_proxy -u https_proxy -u all_proxy GOMAXPROCS=2 go test -count=1 -p=1 -run TestFetchDirectoryErrors ./cmd/quay/
+   ```
+   第一条 13 个包 ok、退出 0（主 Agent 32 秒；开发席 30 秒、测试席 32 秒各自重跑，同样退出 0）；第二条六个子用例全过、退出 0，在宿主上以普通用户跑（`unshare -Urn` 下是 root，需要非 root 的子用例会跳过）。开发席与测试席各自重跑的 `go vet ./...`、`gofmt -l cmd internal` 都是退出 0、无输出。
+2. `mutations.original.py` 的断言列入下面的 S7 遗留清单（第 12 条）。
+
+**字节码缓存**：安全席复核时报告仓库里 `tools/mutation/__pycache__/` 下两个 `.pyc` 在 11:53–11:54 被更新。查明是产品席复核时用 `importlib` 载入 `merge_results.py` 与 `mutations.py` 留下的（命令带了 `-I`、没带 `-B`；Python 3.12 下 `-I` 不关字节码写入），它承认没守好只读约束。这些 `.pyc` 被 `.gitignore` 忽略，不在任何指纹的输入里；主 Agent 已删除该目录。同类遗留还有两处：`out/s45-probe.f4JlXT/v2/__pycache__/`（12-03 产品席第二轮评审留下，在预演目录里，未动）；`tools/mutation/pending-s4-5/__pycache__/`（12-04 09:56–09:57 主 Agent 自己留下的，随该目录一起删除）。此后运行与评审一律带 `-B`。
+
+**流程上的一点**：收尾确认的委托没有附新旧版本的 diff，产品席只能按给出的范围抽查；以后的确认轮附上 diff。
+
+**S7 遗留清单（合并版，以这一份为准；此前的「再加 N 条」都并入这里）**：
+
+*测试与代码*
+
+1. 基址文案两处：空主机加坏端口只报端口、不提缺主机名；`https://:443` 的「缺少主机名」不带「请改为」。
+2. `internalized` 没有专属变异（手工实验会被 `TestFetchFailureMatrix/用例/090` 杀死）。
+3. `wantFault` 三处既有的写法（`internal/source/okx/client_test.go` 第 432、442、452 行）：`res == nil` 时直接报「却成功了」，不解引用（分歧 D1 的处置）。
+4. `TestFetchUsage` 黄金表可加 `https://:0` 一行（可选）。
+5. `yOnAxis` 在上下界相等时除零（C4 与 QS-Q25-price-axis-excludes-fills 的恐慌点在测试辅助函数 `internal/report/review_test.go:884`）。
+6. 351 项变异只覆盖 S3、S4 代码的冻结快照，S5 的 VoyageFeed 适配器与 S6 的实时部分没有变异。
+
+*运行环境与验收*
+
+7. S7 的重任务（race 等）会遇到同一 inotify 障碍，隔离方式要提前定；可用同一容器方式（镜像内 go、compile、link、gofmt 与宿主逐个相同）。
+8. `out/` 下的源码副本没有自己的 `go.mod` 时会被 `./...` 当成主模块的包。以后探针用的源码副本要带 `go.mod` 或放在下划线开头的目录下。
+9. S7 全量测试前断言 `go list ./...` 恰为 13 个项目包，不只看有没有 `out/` 下的包。
+
+*变异工具*
+
+10. `run_docker.sh`：cidfile 在读状态之前就被删（132–133 行），收尾阶段又恢复了信号默认处置（128 行）；改成写完记录后删、收尾期间忽略信号。参数含非法 UTF-8 字节时记录写不出而退出码仍是容器的；改 `ensure_ascii=True`。路径含空白时脚本不检查，`-v` 串会被拆开，启动前应校验。
+11. `t36_full_output.sh`：不取运行器的单实例锁；不查宿主可用内存；没有墙钟上限；输出不设大小上限；没有 HUP 的 trap。go test 退出 2 也算有效，被 OOM 杀（`signal: killed`）不计入统计。不留启动记录。`--cgroupns=host` 在这里用不上。
+12. `merge_results.py`：「恰为四项」按集合比，启动记录里放五项（一项重复）仍能通过；证据路径只查前缀，写成 `out/../…` 仍能通过；位置正确但仓库根下没有 `go.mod` 时，消息读起来像在说位置不对；留档反例里没有「同目录缺 `run_docker.sh`」（开发席在 `/tmp` 镜像里验证过是干净的断言消息）。11-30 批跑的前 216 项用的是 `mutations.original.py`，与现行清单只差 S3、S4-R10（都已用修订后的定义重跑），可以加这条断言。
+13. T36 这类失败用例很多的编号，「杀死它的用例」的先后次序每次可能不同（并行执行的子用例），只能按集合比较；README 已注明。
+
+*更早的遗留（指针）*
+
+14. help 的产品席意见（本节之前的第 1106 行，grep `help（产品席）` 可定位）：参数显示为单横线、`backtest --help` 没有示例、`target_base` 的报错把数量叫「金额」。
+15. S3 目视验收的外观建议 A 至 M（RECORD「S3 目视验收（多角色评审代替）」一节的遗留清单）：以后改了外观，清单对应的那一行要用新的证据重新验收。
+
+**结论**：S4-5 的终点达成——恰 351 个唯一编号，348 killed、3 survived（TS-T2、S4-J5、S4-O20 三个等价），invalid 与 error 为 0，运行器退出 0；四席复核与收尾确认都已返回。提交分两步：提交 A 收录测试补丁、清单修订、三个脚本、两份合并产物、README、RECORD 与 PLAN 的事实性改动，并删除 `tools/mutation/pending-s4-5/`；随后改 PLAN 的 S4 状态行与「当前接手点」，做提交 B。

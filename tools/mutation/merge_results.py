@@ -22,7 +22,13 @@ import os
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent  # 仓库根；证据路径一律写成相对它的路径，表的指纹不随参数写法变
+# 脚本在仓库的 tools/mutation/ 下：脚本文件的上三级父目录（也就是本目录的上两级）是仓库根。
+# 证据路径一律写成相对它的路径，表的指纹不随参数写法变。只肯在 tools/mutation/ 下运行：
+# 同目录的 run_docker.sh 要与启动记录比对，挪到别处时在这里就停下，报错才说得清。
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent.parent  # 顶层目录的 parent 是它自己，不会越界
+if HERE != ROOT / "tools" / "mutation" or not (ROOT / "go.mod").is_file():
+    raise SystemExit(f"[合并] 这个脚本要在仓库的 tools/mutation/ 下运行（现在在 {HERE}）")
 
 
 def rel(path) -> str:
@@ -46,6 +52,13 @@ PATCHED_TESTS = [
 ]
 PANIC_MARKS = ("panic:", "SIGSEGV", "fatal error:")
 ASSERT_LINE = "_test.go:"
+# run_docker.sh 取指纹的四个文件：镜像内路径，也是宿主上的路径（挂载与运行都按原路径）。
+IMAGE_TOOLS = (
+    "/usr/local/go/bin/go",
+    "/usr/local/go/pkg/tool/linux_amd64/compile",
+    "/usr/local/go/pkg/tool/linux_amd64/link",
+    "/usr/local/go/bin/gofmt",
+)
 
 
 class Fail(Exception):
@@ -205,12 +218,14 @@ def main() -> int:
             check(r["状态"] == "killed" and r["杀死它的用例"], f"{r['编号']}: 应被杀死且有归因：{r['状态']}")
             check(ASSERT_LINE in raw, f"{r['编号']}: 原始输出里没有 _test.go:行号 的断言消息")
 
-        # 沿用的 115 项：表里的归因等于当时的回执。
+        # 沿用的 115 项：表里的状态与归因都等于当时的回执（同一编号有多次尝试时取最后一次）。
         resume_receipts = load_receipts(inputs["results"].with_name(inputs["results"].name + ".checkpoint"))
         for r in results:
             check(r["编号"] in resume_receipts, f"{r['编号']}: 续跑的回执缺失")
+            last = resume_receipts[r["编号"]][-1]
+            check(r["状态"] == last["status"], f"{r['编号']}: 续跑表里的状态与回执里最后一次尝试的状态不同")
             if r["状态"] in ("killed", "survived"):
-                check(r["杀死它的用例"] == "; ".join(resume_receipts[r["编号"]][-1]["killed_by"]),
+                check(r["杀死它的用例"] == "; ".join(last["killed_by"]),
                       f"{r['编号']}: 续跑表里的归因与回执的 killed_by 不同")
 
         # 启动器与执行身份。
@@ -233,9 +248,23 @@ def main() -> int:
         check(identity_close["definitions"] == launcher["definitions_sha256"] == file_digest(inputs["mutations"]),
               "定义指纹与当前清单不一致")
         check(launcher["launcher"] == "run_docker.sh", "定点复跑不是用 run_docker.sh 启动的")
+        check(inputs["launcher_close"].name == inputs["close"].name + ".launcher.json", "启动记录应与结果文件同名")
+        siblings = sorted(q.name for q in inputs["launcher_close"].parent.glob(inputs["launcher_close"].name + ".*.json"))
+        check(not siblings, f"结果文件旁还有别的启动记录（同一输出被再次运行过）: {siblings}")
+        check("--check" not in launcher.get("arguments", "").split(), "启动记录对应的是一次校验，不是实际运行")
+        launcher_script = HERE / "run_docker.sh"
+        check(launcher_script.is_file(), "仓库的 tools/mutation/ 下没有 run_docker.sh，无法比对启动脚本的指纹")
+        check(launcher["launcher_sha256"] == file_digest(launcher_script),
+              "启动记录里的启动脚本指纹与仓库里的 run_docker.sh 不同")
         check(identity_close["go"] == identity_resume["go"], "两次运行的 Go 环境不同")
         check(all(receipt.get("scope_oom_kill") == 0 and receipt.get("scope_oom") == 0 for v in receipts.values() for receipt in v),
               "十项或基线期间 cgroup 有 OOM 事件")
+        # 镜像内的工具链：启动脚本取的是 go、compile、link、gofmt 四个文件（run_docker.sh 的工具链探针），应与宿主上的
+        # 同名文件逐个相同。取指纹的那一步若失败，这里会是空数组。宿主升级 Go 之后这条会失败，那正是要人看一眼的意思。
+        tools = launcher.get("image_tools_sha256", [])
+        check({t["path"] for t in tools} == set(IMAGE_TOOLS), "启动记录里的镜像内工具链指纹应恰为 go、compile、link、gofmt 四项")
+        check(all(Path(t["path"]).is_file() and file_digest(Path(t["path"])) == t["sha256"] for t in tools),
+              "镜像内工具链的指纹与宿主上的同名文件不一致")
 
         # 合并：十项换成新结果。
         final = {i: dict(r) for i, r in by_id.items()}
@@ -266,6 +295,8 @@ def main() -> int:
             else:
                 origin, group = "results（12-01 受限续跑 115 项）", "115"
                 evidence = rel(inputs["results"].with_name(inputs["results"].name + ".checkpoint"))
+            # 证据路径一律是仓库下 out/ 里的相对路径；批跑项是照抄旧表的，这里替它把关。
+            check(evidence.startswith("out/"), f"{mid}: 证据路径应是 out/ 下相对仓库根的路径：{evidence}")
             cells = [r[c] for c in COLS] + [origin, old_status[mid] if mid in rerun_ids else r["状态"],
                                               edits_digest(m["edits"]), group, EQUIVALENT.get(mid, ""), evidence]
             lines.append("\t".join(c.replace("\t", " ").replace("\n", " ") for c in cells))

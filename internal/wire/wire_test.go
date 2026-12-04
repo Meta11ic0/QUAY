@@ -4,12 +4,15 @@ import (
 	"bytes"
 	"context"
 	"crypto/x509"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -106,6 +109,62 @@ func TestParseRetryAfterRoundsDateUp(t *testing.T) {
 	if got.Kind != RetryAfterTooLong || got.Asked != 31*time.Second {
 		t.Fatalf("向上取整后应超过 30 秒上限: %+v", got)
 	}
+}
+
+// 偏移检查只在「本机时区里有一个叫 GMT 而偏移非零的缩写」时才可观察：RFC850 的时区记号由标准库按本机时区里
+// 同名的缩写取偏移，而 RFC1123 的布局是字面的 GMT，不查本机时区。这样的缩写不能靠机器上的时区数据库来造，
+// 所以在子进程里用 TZ 指向自造的时区文件（nonzeroGMTZone）。子进程先证明标准库确实解析出非零偏移，再验证不采纳。
+func TestParseRetryAfterNonZeroGMT(t *testing.T) {
+	const child = "QUAY_WIRE_TEST_NONZERO_GMT"
+	const rfc850 = "Wednesday, 25-Nov-26 22:00:30 GMT"
+	if os.Getenv(child) != "" {
+		parsed, err := http.ParseTime(rfc850)
+		if err != nil {
+			t.Fatalf("标准库应能解析 RFC850 日期: %v", err)
+		}
+		if _, off := parsed.Zone(); off == 0 {
+			t.Fatalf("时区夹具未生效：标准库解析出的偏移为 0（TZ=%q）", os.Getenv("TZ"))
+		}
+		// 先看这一条：它按 +05:30 折算后是 22:00:45Z，与 Date 头差 45 秒，采纳了就会多等 45 秒，最能看出危害。
+		if got := ra([]string{"Thursday, 26-Nov-26 03:30:45 GMT"}, true, time.Minute); got.Kind != RetryAfterUnrecognized || got.Wait != 0 {
+			t.Fatalf("偏移非零的 GMT 不得采纳（差 45 秒的写法）: %+v", got)
+		}
+		if got := ra([]string{rfc850}, true, time.Minute); got.Kind != RetryAfterUnrecognized || got.Wait != 0 {
+			t.Fatalf("偏移非零的 GMT 不得采纳: %+v", got)
+		}
+		// UTC 缩写由标准库按字面特判为 UTC（time 包看到值以 UTC 开头就直接认定），不按本机时区取偏移，仍按差值采用。
+		if got := ra([]string{"Wednesday, 25-Nov-26 22:00:20 UTC"}, true, time.Minute); got.Kind != RetryAfterDate || got.Wait != 20*time.Second {
+			t.Fatalf("UTC 缩写仍应采用: %+v", got)
+		}
+		return
+	}
+	tzif := filepath.Join(t.TempDir(), "nonzero-gmt")
+	if err := os.WriteFile(tzif, nonzeroGMTZone(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(os.Args[0], "-test.run=^TestParseRetryAfterNonZeroGMT$", "-test.timeout=2m")
+	cmd.Env = []string{child + "=1", "TZ=" + tzif}
+	for _, kv := range os.Environ() {
+		if !strings.HasPrefix(kv, "TZ=") && !strings.HasPrefix(kv, child+"=") {
+			cmd.Env = append(cmd.Env, kv)
+		}
+	}
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("子进程（TZ 指向偏移非零的 GMT）失败: %v\n%s", err, out)
+	}
+}
+
+// nonzeroGMTZone 是最小的 TZif（版本 1）：一个时区类型，缩写 GMT、偏移 +05:30，没有转换时刻。
+func nonzeroGMTZone() []byte {
+	b := append([]byte(nil), "TZif"...)
+	b = append(b, 0) // 版本 1
+	b = append(b, make([]byte, 15)...)
+	for _, v := range []uint32{0, 0, 0, 0, 1, 4} { // UTC/本地指示、标准/墙钟指示、闰秒、转换时刻、时区类型、缩写字符数
+		b = binary.BigEndian.AppendUint32(b, v)
+	}
+	b = binary.BigEndian.AppendUint32(b, 5*3600+30*60)
+	b = append(b, 0, 0) // 不是夏令时；缩写下标
+	return append(b, "GMT\x00"...)
 }
 
 func TestWaitForRetry(t *testing.T) {
