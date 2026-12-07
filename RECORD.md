@@ -3913,3 +3913,116 @@ WSL 没有重启（boot 仍是 `21c4a832-65d3-420f-8267-4e66c41f401b`）。HEAD 
 （补记于 16:00）产品席第四轮已返回：**确认**括注改为「收盘前 120 毫秒收到（本机时钟可能比 OKX 慢）」，它按代码重新推导后与安全席的结论一致（接收时刻取本机墙钟，`main.go:447` 注入 `clock.NewReal().Now`、`live.go:312` 取 `p.at.UnixMilli()`；收盘时刻是开盘时刻加 60 秒，开盘时刻来自 OKX 的 `ts` 字段）。它顺带提醒：线上核对脚本若断言进度行的延迟非负，本机时钟落后时会误报——脚本对进度行只做「与 `bars.csv` 逐行比对数值」，「收盘后」「收盘前」两种写法都要能解析，不断言非负。除上述外没有新的异议或分歧。
 
 **本节结束时的状态**：S6-4 的执行前评审已收敛——五席第二轮都是有条件确认，条件全部并入方案 v2.1；唯一的席间分歧（时间断言的下界）由安全席与量化席在第四轮分别确认同一条结论；产品席第三、四轮确认了 P1、P2 的最终文案。**尚未实施**：产品代码、测试、工具与二进制都没有动（`bin/quay` 仍是 `6122174fd5a17f2d…`），没有连接线上端点，没有验收证据目录。下一步按本节的方案 v2.1 实施：先离线（一、二），后线上（三），再使用说明（四），最后复核与关闭（五）。
+
+
+### 进度核对：结合 zcode 当前项目聊天与工作区保存停点（2026-12-07 17:30；北京时间）
+
+本次按用户要求核对并记录进度，不继续实施、不修改产品代码、不执行 Git 写操作。依次读取 PLAN、原 RECORD 末条、DESIGN 第 7.3 与第 9 节 S6/S7，再比对工作区。此项为既有事实的整理，未另行召开实施评审，不代替 S6-4 的实施后五席复核。
+
+**结论与对原记录的更正**：原末条「执行前评审收敛、尚未实施」仅描述提交 `6b22945` 时的状态。zcode 后续已实施 P1–P4，并开始补协议测试；当前实际停在 **S6-4 离线实施的协议测试修复阶段，新测试仍有编译错误**。S6 继续标进行中，S7 待执行。
+
+**聊天来源**：只读 SQLite 查询 `/home/zxz/.zcode/v2/tasks-index.sqlite` 与 `/home/zxz/.zcode/cli/db/db.sqlite`，限定项目 `/home/zxz/personal/quay`；主会话为「多角色开发」`sess_5189dc1a-d57b-4bb4-a0d0-7d6b592e3394`。交叉核对 tasks 搜索文本、message 与 part 的原始工具调用和返回，未以聊天摘要替代执行结果。最后执行时间为 2026-12-07 16:58:22；后续助手消息在 16:59:38 左右因服务端 HTTP 429、错误码 1310（7 天使用额度耗尽）结束。因此停点原因是服务额度耗尽，并非本阶段已通过。
+
+**已落地的改动**（尚未提交）：
+
+- P1/P2：`cmd/quay/main.go`、`paper.go`、`capture.go` 的帮助文字、stderr 收尾、订阅和逐根进度、成功行与回放状态字段。
+- P3：显式 `--config` 时恢复前缀不再强制读取父目录原配置；身份仍由 `start.json` 检查。
+- P4：`internal/dataset/capture.go` 增加 `CaptureWriter.Rows()`，paper 采用实际已同步行数；`internal/source/okx/live.go` 增加订阅回调与连接尝试计数。
+- 已修改 `cmd/quay/paper_test.go`、`internal/source/okx/live_test.go`；新增未跟踪文件 `internal/source/okx/live_gap_test.go`（750 行），涵盖 L1–L9、订阅回调及边界用例，尚未通过完整验证。
+- 核对时 HEAD 为 `6b22945de9a6e8e72921962120c2d18c642d01d7`。上述 7 个已跟踪文件 diff 为 185 行新增、27 行删除，另有新增测试文件。应保留这些现场，不按原末条误判为尚未动代码。
+
+**从 zcode 原始工具输出确认的验证与失败**（均为当时实测，本次未重跑）：
+
+| 时间 | 操作 | 实际结果与适用边界 |
+| --- | --- | --- |
+| 16:10 | `gofmt -l cmd internal`、构建 `/tmp/quay-s64-dev`、隔离网络 `go vet ./...` | 日志分别记录退出 0；发生在新增 `live_gap_test.go` 之前，不能用于证明当前源码通过 |
+| 16:11 | 隔离网络 `go test -count=1 -p 1 ./internal/source/okx ./internal/dataset ./cmd/quay` | 三包 ok，测试退出 0；同样不含随后新增的协议测试 |
+| 16:12 | `GOFLAGS=-buildvcs=false go build -o bin/quay ./cmd/quay` 并查看三份帮助 | 构建成功；SHA256 `c43ef4ee86944adfb61481b433d62d7e70b77e8424d1063876f6eb84cf89ac07`，本次只读重算一致 |
+| 16:13 | 首次只复制旧样本 `capture/` 后按默认配置回放 | 退出 2，缺父目录 `run.json`；不是产品故障，随后改为复制完整 paper 目录 |
+| 16:14 | 完整旧 paper 副本回放到 `out/s64-offline.Ss6FlH/dev-sample/replay` | 退出 0；3 根、1 信号、0 成交、净值 `1000.00000000`、`recovered_prefix`；副本与原 capture 的 `diff -r` 通过。只做了一次，尚不满足正式两次回放比对 |
+| 16:51 | 新协议测试首次 vet | 时间值传给原子整数 Add 的类型错误；随后修订 |
+| 16:53 | 新协议用例定向测试 | `TestLiveAckTimeout/确认缺id` 失败，观察到连接计数 2、Attempts 3；其余列出的定向用例通过。该条管道未保留 Go 子进程退出码，明确由输出 FAIL 判失败 |
+| 16:54–16:58 | 加等待连接数的助手并多次修类型 | 16:56、16:57、16:58 的 vet 仍失败；最后输出：`live_gap_test.go:275:43: cannot use conns.Load() (value of type int32) as *atomic.Int32 value in argument to wantTimeout`。整体记录 exit=1，后接的定向 `-count=5` 测试因 `&&` 未执行 |
+
+**当前可定位的阻塞**：`wantTimeout` 参数已改为 `*atomic.Int32`，但 `live_gap_test.go` 第 275、308 行两处调用仍传 `conns.Load()`；本次只读查看确认。下一步先核对这两处与等待逻辑，再按已收敛方案修复、重跑协议测试。不要把「先前既有三包测试全绿」写成「当前新增测试已通过」。
+
+**证据与订正**：开发证据目录 `out/s64-offline.Ss6FlH/` 存在，含基准提交、开发二进制指纹、旧样本副本及一次回放产物；尚非 S6 正式验收目录。本次重算副本 `bars.csv` 的 SHA256 是 `6440405037a496595b2f59f47e74f17d5a29ae79a79b8902c57e457494c10e32`，与原方案写的前缀 `6440405037a9` 不同，正确前缀为 `6440405037a4`。因此原聊天「全部逐项一致」表述过宽；后续按实际源文件指纹核对并说明，不照抄错误前缀。
+
+**未完成与恢复顺序**：协议测试编译及稳定性修复 → 命令层 C1–C9、P1/P2/P3、助手进程 R1–R3 等补测 → 对最终源码重建、三包 race 三遍、engine/report/clock race、旧样本两次回放与全量离线测试、帮助基线重采 → 硬限额变异复跑 → 同一二进制新目录线上六根及回放验收 → DESIGN 使用说明 → 五席实测复核与关闭 S6 → S7。没有找到新的线上六根验收产物，不能宣布 S6 通过。
+
+**本次实际检查**：读取文档与 zcode SQLite、`git status --short`、`git log -3 --oneline`、`git diff --stat/--numstat`、`git diff --check`、文件与证据目录检查、两次 SHA256 重算，均正常结束；`git diff --check` 无输出、退出 0。未重新构建、未运行 Go 测试、未连接 OKX、未启动容器，未改动既有代码。本次仅追加本节并更新 PLAN 接手点，后续不自动进入实施。
+
+
+### S6-4a 恢复实施前两轮评审（2026-12-07 17:58；北京时间）
+
+用户本轮「继续吧」恢复连续推进授权。参席：独立开发 Agent dev_review、产品兼量化 Agent product_review、测试兼安全 Agent test_review（各兼职席分别给出意见）。本轮实施分为 S6-4a 协议测试修复、S6-4b 命令层补测、S6-4c 进程与帮助补测；沿用已收敛方案 v2.1，先记录后实施。
+
+第一轮：开发席确认两处 wantTimeout 应传原子指针，不能删连接计数断言；指出立即触发虚拟定时器可能早于桩读订阅。产品席确认不更改既定文案、必须区别旧测试通过与当前源码未通过。量化席确认回拨与119999毫秒的时刻不得调整，生产因果规则不变。测试席指出 Now 调用计数混入消费线程，不能当精确帧数；安全席指出 Background 与阻塞通道在 Fatal 后可能遗留协程，重任务须硬隔离。没有席间分歧；发现的是测试同步与清理风险。
+
+第二轮全席分别确认统一方案：两处参数传指针；liveStart(t,...) 引入可取消、有超时的上下文，Cleanup 取消并有界等退出；L1若不稳，用桩读订阅/已消费帧的确定同步后触发期限；L6使用可靠读侧观察，不把Now混合计数当帧数；不得删断言、放宽3次/10秒/BeforeAck，不以延长sleep解决竞争，不改生产协议、引擎、文件格式。先重建bin/quay，再vet及协议定向count5；后续按v2.1补C1–C9、P1/P2/P3、R1–R3，最终串行race、变异、线上。测试/安全已确认有限清理与资源隔离的验证动作。各原分歧方不存在，五席全部确认，无需增补。
+
+分工：测试Agent独占live_gap_test.go修复；开发Agent独占新增paper_gap_test.go补命令与回放断言；产品Agent独占paper_cli_gap_test.go、testdata/paper/help.txt补进程与帮助基线；主Agent整合、记录、隔离验收与线上核对。只读检查Go为1.25.14；沙箱内Docker socket不可访问，使用已授权本地容器能力的提权只读inspect成功（退出0），本地镜像ID为3b4a11519ad9…；此为环境权限边界，不是镜像缺失。发现C8零根是否应存在HTML尚待实测，若与v2.1矛盾则回评审，不私改断言。
+
+
+### S6-4a 协议测试修复实测；S6-4d验收工具两轮共识（2026-12-07 18:01；北京时间）
+
+关联上一节两轮评审。测试Agent修两处指针传参，liveStart改可取消10秒上下文与Cleanup有界等退出；pingRead通道确认桩读走ping后再推进pong期限。L6拆readPackets满队列退出、consume循环头优先与等待分支三条确定性用例，保留StreamLive入口压力用例作旁证，不改生产协议。构建bin/quay、协议包vet均退出0；第一次测试因沙箱禁止监听退出1（directed-1.log）；提权本地回环桩重复5遍均见pings2而期望3（directed-2.log，退出1），按共识补同步后定向count5通过（directed-3.log，退出0，1.151秒）。日志目录out/s64-resume.protocol/。目前仅定向通过，尚未race/整包，不关闭S6。
+
+S6-4d工具第一轮：开发要求快照含未跟踪测试、逐文件SHA、各阶段独立退出码，build/vet失败不能记killed；测试要求原串匹配异常明确invalid、固定三来源顺序与定义SHA；安全要求凭据和逃逸软链不进快照、超时清理整容器、OOM独立标记；产品要求M25已采纳P3仅列不适用、存活项带原因列S7；量化确认资源或构建失败不能当语义检出。第二轮五席分别确认：只用AST字面值及受限常量Name读取三脚本定义，固定顺序同编号取最后修正版；白名单cmd/internal/testdata/tools与go.mod/go.sum冻结到独立证据目录；所有匹配异常诊断处理；每项build/vet/test独立日志和退出；Docker2GiB内存、零swap、128任务、无网络、GOMAXPROCS2/-p1，外层超时杀整容器，读取实际配置与OOM状态。原串缩进失配只按当前对应语义订正并留旧定义。主Agent将工具放证据目录，原始脚本不改。无席间分歧。
+
+
+### S6-4a/c 同步与覆盖调整确认（2026-12-07；北京时间）
+
+实施后复核发现双SIGINT背靠背发送可能合并，产品与测试/安全两轮确认纯测试FD握手：助手独立Notify在每次INT交付时发I，首条用户中断收尾输出前发G并阻塞；父等首I与G后发送第二次，收到次I后放行。生产信号逻辑不改。另补零根上游failure、KILL具体信号与回放stderr空断言。
+
+L1复核发现立即触发期限未保证畸形确认已消费，按既有共识修为每连接先等桩实际读订阅，缺id/id不符再等消费者第二只10秒timer后触发；vet/build与L1五遍均退出0，日志out/s64-resume.protocol/ack-synchronized.log。
+
+L6覆盖方式调整：第一轮测试席说明公开LiveInput无法确定观察读侧已关闭overflow，Now/网络读观测都早于入队；建议删除未提交且已知不可靠的压力测试。开发、产品、量化分别第一轮同意，第二轮分别确认同一结论：保留真实WebSocket输入readPackets填满队列后close overflow与退出、consume循环头优先、consume等待select两分支共三条确定性用例；不引入生产测试钩子、不降低reason/message断言。三证据必须完整通过并race稳定；不宣称StreamLive整体入口overflow已直接实测，通用故障传播由其它协议用例覆盖，该整体入口覆盖边界列入S7遗留。测试/安全提出该方案并分别确认，未有席间分歧。此次取代前节“保留压力旁证”的表述。
+
+C2计数措辞订正：duplicates_ignored与unconfirmed_skipped实际schema在run.json.dataset，summary.json无此两字段；按真实schema断言run.dataset各为1，不增造摘要字段。开发与产品/量化已核对。C5按前3根独立引擎结果生成四账本逐字比paper，不以paper和失败回放两侧一致代替独立预期。
+
+
+### 补记：GPT（Codex）会话在 17:28–18:07 完成的内容与当前实际状态（2026-12-07 19:15；北京时间；应用户要求）
+
+应用户要求，读取 SpecStory 留下的会话记录，把 GPT（Codex CLI，模型名在记录里是 gpt-6.1-sol）在上面三节之后完成的内容如实补记。本次只核对与记录：没有修改产品代码与测试，没有提交代码，没有连接 OKX，没有启动容器。
+
+**来源与读法**：记录在仓库的 `.specstory/history/` 下，共四份——主会话 `2026-12-07_09-28-34Z-zcode.md`（1471 行），以及三份子代理会话 `2026-12-07_09-56-27Z-zcode.md`（开发席，dev_review）、`2026-12-07_09-56-31Z-zcode.md`（产品兼量化席，product_review）、`2026-12-07_09-56-36Z-zcode.md`（测试兼安全席，test_review）。主会话发给子代理的指令在记录里是加密串，读不出；能读的是主会话的命令与输出、子代理的纯文本汇报、工作区和证据目录。所以下文以工作区和证据目录里的实际产物为准，会话记录用来对齐时间与意图。渲染后的阅读稿留在 `out/s64-gpt-handoff/`（`main-turn2.txt`、`main-turn2-exec.txt`、`sub-*-text.txt` 与渲染脚本 `render.py`）。
+
+**环境变化**：WSL 在 17:21 前后重启过，启动标识由 `21c4a832-65d3-420f-8267-4e66c41f401b` 变为 `24d95b77-b2e4-4d23-9eca-08b4b49a09a8`；`/tmp` 再次被清空，五席的评审目录都不在了（各席的参考实现 15:30 已归档到 `out/_s64-review-refs/r2-20261207/`，没有损失）。zcode 会话（本记录 15:20–16:58 各条的作者）在 16:59:38 因模型服务额度耗尽停止，最后一条命令是 16:58 的 `go vet`，报 `live_gap_test.go:275` 的类型错误——与「进度核对」一节所记一致。
+
+**会话一（17:28–17:30）**只做了进度核对，写下「进度核对」一节并改了 PLAN 的接手点。它对本记录的一处订正成立：方案 v2.1 里真实样本的 `bars_sha256` 写成「前缀 `6440405037a9`……按前 12 位比对」，量化席原给的是 13 位，前 12 位应为 `6440405037a4`（全值 `6440405037a496595b2f59f47e74f17d5a29ae79a79b8902c57e457494c10e32`，本次对原件与副本各重算一次，相同）。
+
+**会话二（17:56「继续吧」至 18:07）**。两轮评审、S6-4a 的修复过程和 S6-4d 工具的两轮共识已记在「S6-4a 恢复实施前两轮评审」「S6-4a 协议测试修复实测；S6-4d 验收工具两轮共识」「S6-4a/c 同步与覆盖调整确认」三节，这里不重复。以下是那三节没有记到的部分，以及各子步骤的最终状态：
+
+- **参席方式**：三个子代理兼任五席（开发；产品兼量化；测试兼安全），与 AGENTS.md 的五席配置不同。各兼职席是否分别给出了意见，只能从「S6-4a 恢复实施前两轮评审」一节的转述看出，指令原文读不出。这一点请实施后复核时确认。
+- **S6-4a 协议层测试（测试席子代理，只改 `internal/source/okx/live_gap_test.go`，现 826 行）——已完成，整包通过**。修了两处指针传参；`liveStart(t, …)` 改用可取消的 10 秒上下文，`Cleanup` 里有界等待退出；「确认后一帧不发」用例等桩读到 ping（`pingRead`）才推进 pong 期限；L1 每条连接先等桩实际读走订阅，缺 id 与 id 不符两种再等消费者建出第二只 10 秒定时器后才触发；L6 由数 `Now` 调用的压力用例换成三条确定性用例（读侧队列满后关闭 overflow 并退出、consume 循环头、consume 等待中）。定向日志在 `out/s64-resume.protocol/`：`directed-1.log`（沙箱禁止监听，退出 1）、`directed-2.log`（pings 为 2 而期望 3，退出 1）、`directed-3.log`（count=5 通过，退出 0，1.151 秒）、`ack-synchronized.log`（L1 五遍，退出 0）。
+- **S6-4b 命令层补测（开发席子代理）——已写完，只有 `TestPaperGapReplayPrefixContracts` 的三个子用例失败（见下）**。新增 `cmd/quay/paper_gap_test.go`（684 行）：`TestPaperGapInterruptedAndProgress`、`TestPaperGapCompleted`、`TestPaperGapManifestFailureAndHalfLine`、`TestPaperGapSyncAndWriteFailures`、`TestPaperGapConflictAndDisconnect`、`TestPaperGapRawWriteFailures`、`TestPaperGapEngineOverflow`、`TestPaperGapFailureTextTable`（P1 的十二格）、`TestPaperGapReplayPrefixContracts`（R3 与 P3，13 个子用例）。补强 `cmd/quay/paper_test.go`（约 40 行）：四个账本都比、摘要的 `status` 与 `stop_reason`、`failure.json` 的 `exit_code`、输出文件集。
+- **S6-4c 进程级与帮助（产品席子代理）——已完成，全部通过**。新增 `cmd/quay/paper_cli_gap_test.go`（564 行）：`TestPaperHelp`（黄金文件 `testdata/paper/help.txt`，带 `-paper-update`）、`TestPaperCLIHelper`（助手进程）、`TestPaperCLISignals`（有根用户中断、有根连续两次中断、零根用户中断、首根前未确认中断、强杀完整前缀）、`TestPaperCLIUpstreamBeforeFirstBar`、`TestPaperCLIUsage`（缺 config、缺 out、负 max-bars、明文 ws、位置参数）、`TestPaperCLIUnreachableRetries`。连续两次 SIGINT 用文件描述符握手，确认第二次信号落在收尾期间。
+- **DESIGN 第 9 节 S6（产品席子代理，18:06:15）——已改**：示例命令补上 `signals.csv` 与 `orders.csv` 的 `cmp`；说明段按方案 v2.1 第四部分改写（6 至 7 分钟、Ctrl-C 退出 130、`capture/` 路径、四个账本逐字节相同）。这一处改在源码冻结之后，没有记录在案的评审；内容与 v2.1 第四部分一致，补的两行 `cmp` 是把「四个账本都应相同」落到命令里。
+- **S6-4d 验收运行器 `out/s64-validation/run.py`（主 Agent）——已写好并修订，`freeze` 与 `check` 已执行，`mutate` 没有执行**。三个子命令：`freeze` 把 `cmd`、`internal`、`testdata`、`tools`、`go.mod`、`go.sum` 冻结到 `source/`，逐文件记 sha256，拒绝软链；`check` 在容器里依次跑构建、`gofmt -l`、`go vet ./...`、`go test ./...`、三个包的 `-race -count=3`、`engine`、`report`、`clock` 的 `-race`、`go mod verify`，任一步非零即停；`mutate` 按测试席三个脚本里的变异定义逐项跑。容器限额：镜像 `golang:1.25.14-bookworm`、内存 2 GiB、swap 0、128 个任务、不联网、`GOMAXPROCS=2`。开发席复核后补的几处（18:04:50）：外层超时退出 137 归 `timeout`、基线构建加 `-p=1`、基线通过记录与快照指纹校验、可用内存 3 GiB 的门槛、变异路径不得逃逸、逐条定义的指纹。
+
+**容器验收的实测结果**（GPT 的会话留下的事实）：冻结身份在 `out/s64-validation/source-identity.json`（HEAD `6b22945`，boot `24d95b77…`，156 个文件，`started_utc` 10:04:57Z）。本次逐文件比对，156 个文件与当前工作区全部相同，快照之后工作区没有新增或改动任何 Go 源码与 `testdata`，所以下表就是当前源码的结果。各阶段的 `result.json`、容器的 `docker-inspect.json` 与日志在 `out/s64-validation/<阶段>/`，`oom_killed` 都是 false。
+
+| 阶段 | 命令 | 退出码 | 用时 | 结果 |
+| --- | --- | --- | --- | --- |
+| build | `go build -p=1 -o /work/quay ./cmd/quay` | 0 | 18.191 秒 | 产物 `out/s64-validation/quay`，sha256 `f2c2de74eec0…` |
+| format | `gofmt -l cmd internal` | 0 | 0.584 秒 | 无输出 |
+| vet | `go vet -p=1 ./...` | 0 | 5.753 秒 | 无输出 |
+| tests | `go test -p=1 -count=1 -timeout=120s ./...` | **1** | 46.157 秒 | `cmd/quay` 失败；其余 12 个包里 10 个 ok（`internal/source/okx` 9.028 秒），`internal/teststub` 与 `internal/teststub/okx` 没有测试文件 |
+| race-three、race-rest、modules | — | 没有跑 | — | 运行器在 tests 非零后停止，`check-passed.json` 没有生成 |
+
+**唯一的失败**：`TestPaperGapReplayPrefixContracts` 的三个子用例「缺run显式」「坏run显式」「坏指纹显式」，断言在 `cmd/quay/paper_gap_test.go:673`：`config_sha256="fd183183…"`，期望 `"a00b3a48…"`。只读核对到的原因：用例把期望值取成规范化配置（`report.ConfigJSON(cfg)`）的指纹；而实现与 S3 共识（本记录「`run.json` 与 `summary.json`」第 4 条：`config_sha256` 是配置文件原始字节的指纹）都按配置文件的原始字节取指纹，`backtest --dataset --config` 也是这样（`cmd/quay/backtest.go:122`、`:194`）。`fd183183…` 正是那份显式配置文件（把现金改成 `2000.00000000` 的副本）原始字节的 sha256，已重算确认。出的是新用例的期望值，不是产品行为；方案 v2.1 对 P3 写的也是「`config_sha256` 是显式配置的」。该用例另外 10 个子用例通过（「坏run默认」「坏整行」「阻塞标记」「缺start」「来源不符」「标的不符」「中间缺根」「零根」都按预期退出 2，「正常恢复」「半行」退出 0）。本次没有动这个断言，留给下一步按既有共识订正。
+
+**其它事实**：
+
+- 18:05:29 主 Agent 查过 OKX 文档里关于 `ping` 的内容，会话记录里的返回被截断，没有留下可引用的原文；「对照 OKX 文档确认服务端是否主动发文本 ping」仍未完成。
+- 会话的结尾：主会话最后一条是 18:06:45 的只读命令（在查 `config_sha256` 的口径），三个子代理当时也都在查同一件事，开发席子代理 18:06:47 向主 Agent 发过一条消息（内容加密，读不出）后等待超时，之后没有任何记录。结束的原因从记录里看不出来。容器验收的结果因此没有写进本记录，直到本条补记。
+- `bin/quay` 在 18:03:39 被测试席子代理重建过，sha256 仍是 `c43ef4ee86944adf…`（与 16:12 那次逐字节相同）。容器里构建的 `out/s64-validation/quay` 是另一个指纹（构建路径与缓存不同），正式验收时离线与线上必须选定同一个文件。
+- 没有遗留的容器与进程。`out/s64-validation/__pycache__/` 是 `py_compile` 留下的。
+- 测试日志开头有 6 条本地 TLS 桩的 `bad certificate` 握手记录，出自不给助手进程信任证书的进程级用例（按其启动方式推断，没有逐条对应），不影响结果。
+
+**本次核对（19:04–19:05，宿主机，隔离网络）**：`go vet ./...` 退出 0；`go test -count=1 -p=1 -timeout=180s ./...` 退出 1，失败与上表逐字相同，其余包 ok（`internal/source/okx` 8.963 秒，`cmd/quay` 15.714 秒）。日志 `out/s64-gpt-handoff/verify-host.log`。没有跑 race，没有跑变异，没有连接 OKX。
+
+**当前实际状态**：HEAD `6b22945`，领先 `origin/main` 两个提交（未推送）；工作区 14 项未提交改动——产品代码（`cmd/quay/main.go`、`paper.go`、`capture.go`、`internal/dataset/capture.go`、`internal/source/okx/live.go`）、测试（`cmd/quay/paper_test.go`、`internal/source/okx/live_test.go`，新增 `cmd/quay/paper_gap_test.go`、`cmd/quay/paper_cli_gap_test.go`、`internal/source/okx/live_gap_test.go`、`testdata/paper/help.txt`）与文档（`DESIGN.md`、`PLAN.md`、本记录）。P1–P4 已改；协议层、命令层、进程级用例已写；只差上述三个子用例的期望值。race、`go mod verify`、变异复跑、真实样本副本回放两次、帮助基线重采、线上六根、实施后五席复核与关闭都还没有做。S6 仍是进行中，不能宣布通过。
+
+**下一步**：订正 `TestPaperGapReplayPrefixContracts` 的期望值 → 重跑 `run.py check`（运行器的阶段目录不允许覆盖，要换新的证据目录）→ `mutate` → 真实样本副本回放两次与帮助基线重采 → 线上验收 → 五席复核与关闭。
