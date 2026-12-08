@@ -50,12 +50,15 @@ type LiveInput struct {
 	Client  *http.Client
 	Now     func() time.Time
 	Timer   func(time.Duration) clock.Timer
+	// Subscribed 可选：每个连接的订阅确认被接受时调用一次，供调用者提示进度。
+	Subscribed func()
 }
 
 // LiveStats 汇总一次会话内各连接的消息与接受计数。
 type LiveStats struct {
 	Accepted, Duplicates, Unconfirmed int
 	BeforeAck, OtherStream, Pongs     int
+	Attempts                          int // 发起过的连接数，含失败的
 }
 
 // LiveFrame 保存 WebSocket 的消息和读完时刻。一个消息内的所有根共享它。
@@ -75,6 +78,7 @@ func StreamLive(ctx context.Context, in LiveInput, accept func(LiveFrame, domain
 	s := liveSession{in: in, seen: make(map[int64]domain.Candle), accept: accept}
 	var err error
 	for attempt := 0; attempt < 3; attempt++ {
+		s.stats.Attempts++
 		err = s.connect(ctx)
 		if ctx.Err() != nil {
 			return s.stats, ctx.Err()
@@ -267,6 +271,9 @@ func (s *liveSession) consume(ctx context.Context, conn *websocket.Conn, packets
 		case "subscribe":
 			if m.matches && m.id == liveID && !subscribed {
 				subscribed, lastBar = true, p.at
+				if s.in.Subscribed != nil {
+					s.in.Subscribed()
+				}
 			}
 		case "":
 			switch {

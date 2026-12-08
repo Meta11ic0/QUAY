@@ -43,13 +43,15 @@ const topLevelUsage = `quay 是本地行情策略研究与模拟回测工具（�
   validate   校验数据集的元数据、CSV 内容与指纹
   fetch      从 OKX 或 VoyageFeed 拉取已结束区间的历史 1m K 线
   backtest   对数据集或实时录制会话运行回测，输出明细与报告
-  paper      连接 OKX 实时行情进行模拟交易
+  paper      连接 OKX 实时行情进行模拟交易，并录制可回放的会话
   version    打印版本信息
 
 示例:
   quay sample --out out/golden-data
   quay validate --dataset out/golden-data
   quay backtest --dataset out/golden-data --config testdata/golden/sma-settings.json --out out/sma-run
+  quay paper --config testdata/golden/sma-settings.json --max-bars 6 --out out/okx-paper
+  quay backtest --capture out/okx-paper/capture --out out/okx-paper-replay
 
 运行 "quay <command> --help" 查看各命令参数。
 `
@@ -357,7 +359,7 @@ func runBacktest(stdout, stderr io.Writer, args []string) int {
 	out := fs.String("out", "", "输出目录（必填），独占创建，父目录须先存在；写入 run.json、signals.csv、orders.csv、fills.csv、equity.csv、report.html、summary.json")
 	dir := fs.String("dataset", "", "输入数据集目录（与 --capture 二选一；使用时须给 --config）")
 	capture := fs.String("capture", "", "实时录制会话的 capture 目录（与 --dataset 二选一，只运行内置策略）")
-	config := fs.String("config", "", "settings.json 配置文件路径（--dataset 必填，回放默认取父目录 run.json）")
+	config := fs.String("config", "", "settings.json 配置文件路径（--dataset 必填，回放默认取父目录 run.json；回放时显式给出属于另一次实验）")
 	signals := fs.String("signals", "", "外部目标仓位 CSV 路径（mode=signals 时必填，mode=strategy 时不得提供）；输入表头为 source,id,market,instrument,event_time_ms,available_at_ms,target_base")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -409,12 +411,12 @@ func runBacktest(stdout, stderr io.Writer, args []string) int {
 func runPaper(stdout, stderr io.Writer, args []string) int {
 	fs := newQuietFlagSet("paper")
 	config := fs.String("config", "", "settings.json 配置文件路径（必填，只运行 BTC-USDT 的内置策略）")
-	out := fs.String("out", "", "输出目录（必填），独占创建，父目录须先存在")
+	out := fs.String("out", "", "输出目录（必填），独占创建，父目录须先存在；写入 run.json、capture/（bars.csv、raw/、start.json、dataset.json）、账本、report.html 与 summary.json；用 quay backtest --capture <本目录>/capture --out <新目录> 回放")
 	maxBars := fs.Int("max-bars", 0, "收到并处理的确认 K 线数量上限（默认 0 表示不限制，须为 0 或正整数）")
-	ws := fs.String("ws-url", okx.DefaultWSURL, "OKX WebSocket 端点（完整 wss 地址）")
+	ws := fs.String("ws-url", okx.DefaultWSURL, "OKX WebSocket 端点（完整 wss 地址；按所在地区替换，默认通用地址）")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
-			writeCommandUsage(stdout, "paper", "连接 OKX 实时行情进行模拟交易并录制可回放会话。", fs)
+			writeCommandUsage(stdout, "paper", "连接 OKX 实时行情进行模拟交易并录制可回放会话。\n用 Ctrl-C 中断时退出 130，已录到的部分仍可回放。", fs)
 			return 0
 		}
 		fmt.Fprintf(stderr, "quay paper: %v\n运行 'quay paper --help' 查看用法。\n", err)
@@ -442,16 +444,17 @@ func runPaper(stdout, stderr io.Writer, args []string) int {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	line, err := (paperInput{
-		out: *out, configPath: *config, fs: outdir.OSFS{},
+	line, left, err := (paperInput{
+		out: *out, configPath: *config, fs: outdir.OSFS{}, stderr: stderr,
 		stream: okx.LiveInput{URL: endpoint.String(), MaxBars: *maxBars, Now: clock.NewReal().Now, Timer: clock.NewTimer},
 	}).run(ctx)
 	if err != nil {
+		for _, text := range paperFailureReport(*out, err, left) {
+			fmt.Fprintln(stderr, text)
+		}
 		if paperCanceled(err) {
-			fmt.Fprintln(stderr, "quay paper: 用户中断实时会话，录制目录 "+*out)
 			return 130
 		}
-		fmt.Fprintf(stderr, "quay paper: %v\n", err)
 		return domain.ExitCodeOf(err)
 	}
 	fmt.Fprintln(stdout, line)

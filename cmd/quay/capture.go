@@ -55,7 +55,8 @@ func replayCapture(dir, configPath, out string, fs outdir.FS) (string, error) {
 	}
 	var cfg *engine.Config
 	var raw []byte
-	if configPath == "" || cap.Status == dataset.CaptureRecovered {
+	// 不给 --config 才取原录制的配置；显式给出属于另一次实验，来源、市场、标的仍由 start.json 把关。
+	if configPath == "" {
 		cfg, raw, err = capturedConfig(dir)
 		if err != nil {
 			return "", &flagged{"--capture", dir, err}
@@ -92,6 +93,11 @@ func replayCapture(dir, configPath, out string, fs outdir.FS) (string, error) {
 		return "", &plain{fmt.Errorf("%w\n%s", err, outdir.CleanupOnFailure(fs, out))}
 	}
 	s := res.Summary
-	return fmt.Sprintf("ok out=%s mode=%s bars=%d signals=%d fills=%d final_equity=%s",
-		out, cfg.Mode, s.BarsProcessed, s.SignalsCount, s.FillsCount, s.FinalEquity), nil
+	line := fmt.Sprintf("ok out=%s mode=%s bars=%d signals=%d fills=%d final_equity=%s capture_status=%s",
+		out, cfg.Mode, s.BarsProcessed, s.SignalsCount, s.FillsCount, s.FinalEquity, cap.Status)
+	if cap.StopReason != "" {
+		// 这里的终止原因说的是原录制，不是本次回放命令（它自己是 completed）。
+		line += " capture_stop=" + cap.StopReason
+	}
+	return line, nil
 }

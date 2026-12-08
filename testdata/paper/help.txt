@@ -1,0 +1,14 @@
+用法: quay paper [flags]
+
+连接 OKX 实时行情进行模拟交易并录制可回放会话。
+用 Ctrl-C 中断时退出 130，已录到的部分仍可回放。
+
+参数:
+  -config string
+    	settings.json 配置文件路径（必填，只运行 BTC-USDT 的内置策略）
+  -max-bars int
+    	收到并处理的确认 K 线数量上限（默认 0 表示不限制，须为 0 或正整数）
+  -out string
+    	输出目录（必填），独占创建，父目录须先存在；写入 run.json、capture/（bars.csv、raw/、start.json、dataset.json）、账本、report.html 与 summary.json；用 quay backtest --capture <本目录>/capture --out <新目录> 回放
+  -ws-url string
+    	OKX WebSocket 端点（完整 wss 地址；按所在地区替换，默认通用地址） (default "wss://ws.okx.com/ws/v5/business")

@@ -74,7 +74,7 @@ func TestPaperCaptureReplay(t *testing.T) {
 				stream: okx.LiveInput{URL: "ws" + strings.TrimPrefix(srv.URL, "http"), MaxBars: 4,
 					Now: func() time.Time { return time.UnixMilli(start + domain.BarMs + 123) }, Timer: clock.NewTimer},
 			}
-			_, err := in.run(ctx)
+			_, _, err := in.run(ctx)
 			code := 0
 			if err != nil {
 				code = domain.ExitCodeOf(err)
@@ -82,6 +82,43 @@ func TestPaperCaptureReplay(t *testing.T) {
 			if code != tc.code {
 				t.Fatalf("paper = %d, %v", code, err)
 			}
+
+			stop := "max_bars_reached"
+			status := "completed"
+			if tc.code == 3 {
+				stop, status = "upstream_interrupted", "interrupted"
+			}
+			if tc.code == 4 {
+				stop, status = "io_error", "failed"
+			}
+			gapField(t, gapDoc(t, paper, "summary.json"), "status", status)
+			gapField(t, gapDoc(t, paper, "summary.json"), "stop_reason", stop)
+			if tc.code != 0 {
+				gapField(t, gapDoc(t, paper, "failure.json"), "exit_code", float64(tc.code))
+			} else {
+				gapMissing(t, paper, "failure.json")
+			}
+			entries, err := os.ReadDir(paper)
+			if err != nil {
+				t.Fatal(err)
+			}
+			wantFiles := map[string]bool{"capture": true, "run.json": true, "summary.json": true, "signals.csv": true, "orders.csv": true, "fills.csv": true, "equity.csv": true}
+			if tc.n > 0 && tc.code != 4 {
+				wantFiles["report.html"] = true
+			}
+			if tc.code != 0 {
+				wantFiles["failure.json"] = true
+			}
+			for _, entry := range entries {
+				if !wantFiles[entry.Name()] {
+					t.Errorf("unexpected file %s", entry.Name())
+				}
+				delete(wantFiles, entry.Name())
+			}
+			for name := range wantFiles {
+				t.Errorf("missing file %s", name)
+			}
+
 			cap := filepath.Join(paper, "capture")
 			if tc.n == 0 {
 				if _, err := os.Stat(filepath.Join(cap, "dataset.json")); !errors.Is(err, os.ErrNotExist) {
@@ -111,7 +148,7 @@ func TestPaperCaptureReplay(t *testing.T) {
 				}
 				return raw
 			}
-			for _, name := range []string{"orders.csv", "fills.csv", "equity.csv"} {
+			for _, name := range []string{"signals.csv", "orders.csv", "fills.csv", "equity.csv"} {
 				if !bytes.Equal(read(paper, name), read(replay, name)) {
 					t.Errorf("%s differs", name)
 				}

@@ -302,6 +302,9 @@ func captureWriteError(name string, err error) error {
 	return domain.NewFault(domain.FaultIO, domain.ReasonOutWrite, name, "写入录制 %s 失败：%v", name, err)
 }
 
+// Rows 返回已写入并同步的 K 线行数：写失败的行会回滚，不计入。
+func (w *CaptureWriter) Rows() int { return w.rows }
+
 // Append archives a frame once, then synchronizes its next accepted row.
 func (w *CaptureWriter) Append(received int64, body []byte, bar domain.Candle, first bool) error {
 	if w.blocked != nil {

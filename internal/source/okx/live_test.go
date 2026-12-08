@@ -75,7 +75,7 @@ func TestLiveFinalBars(t *testing.T) {
 		}
 		return nil
 	})
-	if err != nil || stats != (LiveStats{Accepted: 3, Duplicates: 1, Unconfirmed: 1, BeforeAck: 1, OtherStream: 1}) {
+	if err != nil || stats != (LiveStats{Accepted: 3, Duplicates: 1, Unconfirmed: 1, BeforeAck: 1, OtherStream: 1, Attempts: 1}) {
 		t.Fatalf("stream: %+v, %v", stats, err)
 	}
 	if len(bars) != 3 || bars[0].OpenTimeMS != open || bars[1].OpenTimeMS != open+60_000 ||
@@ -92,11 +92,14 @@ func TestLiveStaleAndConflict(t *testing.T) {
 		name, next, reason string
 		received           int64
 		accepted           int
+		ok                 bool // reason 为空：这一行应当被接受
 	}{
-		{"收盘后120秒", first, domain.ReasonUpstreamTimeout, 300_000, 0},
-		{"同键异值", strings.Replace(first, `"101"`, `"102"`, 1), domain.ReasonDataConflict, 299_999, 1},
-		{"未知旧根", liveTestRow(60_000, "1"), domain.ReasonDataBadRow, 299_999, 1},
-		{"缺分钟", liveTestRow(240_000, "1"), domain.ReasonUpstreamNetwork, 299_999, 1},
+		{"收盘后119999毫秒仍接受", first, "", 299_999, 0, true},
+		{"收盘后120秒", first, domain.ReasonUpstreamTimeout, 300_000, 0, false},
+		{"接收时刻为零", first, domain.ReasonDataBadRow, 0, 0, false},
+		{"同键异值", strings.Replace(first, `"101"`, `"102"`, 1), domain.ReasonDataConflict, 299_999, 1, false},
+		{"未知旧根", liveTestRow(60_000, "1"), domain.ReasonDataBadRow, 299_999, 1, false},
+		{"缺分钟", liveTestRow(240_000, "1"), domain.ReasonUpstreamNetwork, 299_999, 1, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			now := time.UnixMilli(tc.received)
@@ -111,6 +114,12 @@ func TestLiveStaleAndConflict(t *testing.T) {
 			m, _ := parseLivePacket([]byte(liveTestData(Instrument, tc.next)))
 			rows, _ := parseLiveRows(m.data)
 			_, err := session.apply(context.Background(), nil, livePacket{at: now}, rows)
+			if tc.ok {
+				if err != nil || session.stats.Accepted != 1 || session.last.AvailableAtMS != tc.received {
+					t.Fatalf("期限之内应接受: %+v, %v", session.stats, err)
+				}
+				return
+			}
 			var fault *domain.Fault
 			if !errors.As(err, &fault) || fault.Reason != tc.reason || session.stats.Accepted != tc.accepted {
 				t.Fatalf("stream: %+v, %v", session.stats, err)

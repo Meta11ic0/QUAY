@@ -431,11 +431,13 @@ go build -o bin/quay ./cmd/quay
 bin/quay paper --config testdata/golden/sma-settings.json \
     --max-bars 6 --out out/okx-paper &&
 bin/quay backtest --capture out/okx-paper/capture --out out/okx-paper-replay &&
+cmp out/okx-paper/signals.csv out/okx-paper-replay/signals.csv &&
+cmp out/okx-paper/orders.csv out/okx-paper-replay/orders.csv &&
 cmp out/okx-paper/fills.csv out/okx-paper-replay/fills.csv &&
 cmp out/okx-paper/equity.csv out/okx-paper-replay/equity.csv
 ~~~
 
-一次实际验收约需等待六分钟。收到并处理六根确认 K 线后主动收尾，返回 0。采集的 `received_at_ms` 可回查，回放复用保存的时刻，两份成交和净值文件应相同。策略零交易时，成交文件只有标题也可以通过此关。如果当时 BTC-USDT 实时价格偏高，使 `0.01 BTC` 加上滑点和手续费超过样例配置的 `1000 USDT`，`orders.csv` 会按现金不足记录拒绝，属于正常校验结果，需要实测线上成交时另建配置调高 `initial_cash` 或调低 `long_target_base`。用本地桩检验一次成功的模拟成交和一次断线取消。上游不可达时，把失败信息单列，保留联网验收未完成。
+一轮六根实际验收约需 5 至 6 分钟，订阅后第一根最多再等 1 分钟。收到并处理六根确认 K 线后主动收尾，返回 0。用 Ctrl-C 中断时退出 130，已录到的部分仍可回放。录制文件位于输出目录的 `capture/` 下，将这个路径传给 `backtest --capture`，并为回放另选新输出目录。采集的 `received_at_ms` 可回查，回放复用保存的时刻；`signals.csv`、`orders.csv`、`fills.csv`、`equity.csv` 四个账本都应逐字节相同。策略零交易时，成交文件只有标题也可以通过此关。如果当时 BTC-USDT 实时价格偏高，使 `0.01 BTC` 加上滑点和手续费超过样例配置的 `1000 USDT`，`orders.csv` 会按现金不足记录拒绝，属于正常校验结果，需要实测线上成交时另建配置调高 `initial_cash` 或调低 `long_target_base`。用本地桩检验一次成功的模拟成交和一次断线取消。上游不可达时，把失败信息单列，保留联网验收未完成。
 
 ### S7 最终核对
 
