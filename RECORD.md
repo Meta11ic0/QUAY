@@ -5041,3 +5041,70 @@ S7-b 的验收内容是方案 v2.4 第四节的九项。以下开始实施 S7-a�
 **S7-a 至此全部做完（a1–a11）**。下一步 S7-b，按方案 v2.4 第四节的九项，证据目录另建 `out/s7-final.XXXXXX`。
 
 **冻结前的本地提交（16:38）**。S7-a 的全部改动（上面 a1–a11）先做一次本地提交，再开始冻结：这样冻结快照对应一个确切的提交，`source-identity.json` 里不再有未提交的路径，快照与提交的关系可以直接核对。提交号在下一条补记。只提交到本地，不推送。
+
+### 进度保存：S7-b 做到一半，按用户指示停下（2026-12-09 17:36）
+
+**指示与停点**。用户在 17:2x 先后说「停止工作记录到record」「记录完所有内容然后提交git commit」。停在这里：**352 项的全量变异没有开始**；没有本会话的容器在跑（`docker ps` 只有另一个会话的两个容器，没有动）；工作区干净，冻结之后源码与 `tools/` 都没有改过。
+
+**提交补记**。S7-a 的冻结前提交是 `ba02b92`（24 个文件，只提交到本地）。另记一件不是本会话做的事：`origin/main` 的引用记录显示 12-08 18:15 有过一次推送，把当时的 `f9ac9a2` 推了上去；此后本地 `main` 领先它，本次提交后领先 2 个。本会话没有推送过。
+
+**证据目录**。`out/s7-final.27Nw6y/`（冻结、全部定义的校验、容器六阶段、26 项变异）与 `out/s7-golden.3mdmpe/`（宿主机一侧的验收、线上证据的副本、11-30 样本回放、D3）。两个目录的根下都放了 `tools/acceptance/` 六个脚本的副本，前者的 `mutation/` 是 `tools/mutation/` 的副本。重任务彼此串行（定义校验、六阶段、26 项首尾相接）；宿主机的轻量检查与它们有重叠。
+
+**S7-b 已完成的各项**（按方案 v2.4 第四节的序号）：
+
+1. **冻结**（16:44）。`python3 -B run.py freeze` 退出 0。164 个文件（`cmd` 21、`go.mod`、`go.sum`、`internal` 112、`testdata` 11、`tools` 18）。`source-identity.json` 的 HEAD 是 `ba02b927…`，未提交的路径为空。核对：快照清单与提交 `ba02b92` 里白名单范围的文件逐一相同，工作区文件与快照指纹不同的 0 个。清单 `source-sha256.json` 的 sha256 是 `2c3e1fdf4333d1e2bd4cf2f083ab187bddd6acdf5a8596506e22d54069e5a233`。
+2. **启动器先过全部定义的 `--check`**（16:47:53–17:01:23）。`sh mutation/run_docker.sh --src …/source --check`：352 项全部 ok，809 秒，启动器退出 0。其中 4 项的替换串由 gofmt 规整过（TS-G1、TS-G2、S4-O11、S4-G5），这是运行器既有的标注，不是失败。日志 `check-defs.log`。a9 里只跑过 C10 一项，这次才是方案第三节说的「改后全部定义的原串校验、gofmt、build、vet 通过」。
+3. **容器六阶段**（17:02:14–17:06:05）。`python3 -B run.py check` 退出 0，各阶段都没有超时、没有被 OOM 杀、`kill_error` 为空、容器都已删：
+
+   | 阶段 | 退出码 | 用时（秒） | 内存峰值（MiB） | 输出 |
+   | --- | ---: | ---: | ---: | --- |
+   | `build` | 0 | 1.7 | 95 | 无 |
+   | `format` | 0 | 0.7 | 14 | 无（没有未格式化的文件） |
+   | `vet` | 0 | 1.6 | 77 | 无 |
+   | `tests` | 0 | 46.1 | 344 | 11 个有测试的包全部 `ok`，2 个没有测试文件 |
+   | `race` | 0 | 180.2 | 951 | 11 个包全部 `ok` |
+   | `modules` | 0 | 0.4 | 6 | `all modules verified` |
+
+   `check-passed.json`：源码身份 `2c3e1fdf…`，容器里构建的二进制 `4f87bb5d14cf5053…`。这个二进制的构建路径与宿主机不同，指纹不要求与 `bin/quay` 相同；回放用的是宿主机的 `bin/quay`。
+4. **宿主机轻量验收**（16:56:59–16:57:00；脚本 `out/s7-golden.3mdmpe/host/run_host_checks.py`，结论 `host/host-checks.txt`，退出 0，0 项失败）。
+   - `go fmt ./...` 退出 0，零改动：前后 `git status --short` 都是 0 行、`git diff` 的指纹相同；之后工作区的文件与冻结清单逐文件指纹相同。
+   - 仓库根 `go list ./...` 恰为 13 个包。`go build -o bin/quay ./cmd/quay` 退出 0，二进制 `023303809efcd76b…`，重建前后相同；`quay v0.1.0 schema=1`；`go version go1.25.14 linux/amd64`。
+   - 黄金链路，在隔离的网络命名空间里跑（`unshare -Urn`，只起回环，不带代理环境变量）：`sample`、`validate` 退出 0，生成的 `bars.csv`、`dataset.json` 与 S3 留存的 `out/golden-data/` 逐字节相同；外部信号链与内置策略链各跑两次，成功行分别是 `mode=signals bars=5 signals=2 fills=2 final_equity=1005.40100000` 与 `mode=strategy bars=5 signals=1 fills=1 final_equity=999.99819940`，每条链两次 `diff -r` 退出 0、目录恰为七个文件；七个文件与 S3 留存的 `out/golden-report/`、`out/golden-repeat/`、`out/sma-report/` 逐字节相同（`report.html` 的指纹 `db2ebf87b1616edb…`、`3789e3f2e5b15b79…`，与 RECORD 第 2384 行记的前缀一致）。没有差异，不需要重看 S3 的目视清单。
+   - 金额与因果：外部信号链的净值五行、两笔成交、摘要七个字段与 DESIGN 第 8 节的手算样本全部相符；两条链各核对两条因果（订单来自 accepted 信号，成交落在可用时刻之后最早一根的开盘、记录时刻是那一根的可用时刻；净值每行的现金与持仓等于到该根为止的成交累计）；用 `check.py` 的重算函数独立重算两条链，不符 0 处；两份 `report.html` 的订单表与 `orders.csv`、`fills.csv` 逐格相同。
+   - 帮助基线：八个入口（顶层 `--help`、无参数、`backtest`、`paper`、`sample`、`validate`、`fetch`、`version` 的 `--help`）的 stdout、stderr 与 a2 改完后采的八份基线逐字节相同；黄金文案与 `bin/quay paper --help` 逐字节相同。
+5. **第 6 项，线上证据的副本**（17:00:40；脚本 `out/s7-golden.3mdmpe/make_accept_copy.py`，日志 `accept-copy.log` 与 `accept-copy-check.log`，退出 0）。
+   - 做副本之前先核对原件 `out/s6-accept.X2PVKj/`：`SHA256SUMS` 703 行，`sha256sum -c` 退出 0；tar 的指纹 `d3c438e134224bed…` 与它的指纹文件一致。
+   - `cp -a` 整个目录到 `accept-copy/`；删掉 `SHA256SUMS` 与旧回放的八个条目（`replay-1`、`replay-2` 两个目录及各自的 `.exitcode`、`.stderr`、`.stdout`）。那条已过期的 `__cf_bm` cookie 的值在副本里原来只有 `okx-docs/headers.txt` 一处，抹掉之后按值查副本 0 次，只改了第 12 行，行数不变（值始终没有打印或写进日志）。副本 683 个文件，除 `headers.txt` 外与原件逐字节相同；做副本前后原件每一个文件的指纹不变，清单与 tar 的指纹不变。
+   - `python3 -B check.py accept-copy`：退出 0，结论通过，**硬判据 90 条（其中空过 9 条），失败 0 条**。两次回放由 `check.py` 用仓库根的 `bin/quay`（`02330380…`）生成。四个账本与线上录制逐字节相同；两次回放 `diff -r` 退出 0；最终二进制的回放目录与 S6 当时线上二进制（`c43ef4ee…`）的回放目录 `diff -r` 退出 0。金额重算与读 `report.html` 核对成交明细由 `check.py` 的 (c)(d) 完成：检验到买入成交 1、期末未成交 1、回撤大于 0 的行 2、持仓不为 0 的行 2；卖出成交、六种拒单原因、零量跳过与拒单判据记空过。
+   - 这份副本里的 `check.txt` 是 S7 的结论，判据条数与 S6 那份（69 条）不同；副本已抹值、去掉了清单与旧回放，不替代对外发的副本。
+6. **第 6 项，11-30 样本副本的回放**（17:22:19–17:22:41；脚本 `out/s7-golden.3mdmpe/sample_replay.py`，日志 `sample-replay.log`，退出 0）。把 `out/s6-live.C4H1yQ/paper` 完整复制到 `sample/paper`，用 `bin/quay` 回放两次：都退出 0、stderr 为空、成功行是 `mode=strategy bars=3 signals=1 fills=0 final_equity=1000.00000000 capture_status=recovered_prefix`，两个回放目录 `diff -r` 退出 0。与 S6-4 记下的预期值逐项相符（signals、orders、fills、equity 的行，`run.json` 的区间、根数、`capture_status`、没有 `stop_reason`，摘要 `completed`）；与 S6-4 当时留下的回放目录 `out/s64-final.whDEni/sample/replay-1` `diff -r` 退出 0；样本原件指纹前后不变。它由旧二进制 `f77f0fe4…` 录制，只算跨版本的恢复前缀实证。
+   - **对已有记录的纠正（以这里为准）**：RECORD 第 4085 行写「`bars_sha256` 是 `6440405037a49659…`，`config_sha256` 是 `e91018828273b42e…`，与原会话的 `run.json` 相同」。只有 `config_sha256` 与原会话的相同。原会话 `run.json` 的 `bars_sha256` 是空串（会话被中断，没有写出清单）；回放的 `bars_sha256` 是所录 `bars.csv` 的指纹，全值 `6440405037a496595b2f59f47e74f17d5a29ae79a79b8902c57e457494c10e32`，本次对 `bars.csv` 直接算过，相同，也与 S6-4 的回放相同。S6-4 的 `expected-check.txt` 里写的「原件与回放相同」说的是它自己那份回放，那一份是对的，是 RECORD 那一句不精确。
+7. **D3 的三条证据**（最终二进制 `02330380…` 对线上二进制 `c43ef4ee…`；写明最终二进制没有连过线上）。
+   - 第一条，新旧冻结快照 `diff -r`（`out/s64-final.ni1M5I/source` 对 `out/s7-final.27Nw6y/source`，输出 `d3/snapshot-diff.txt`）：旧 156 个文件，新 164 个；内容不同 14 个，全部能归到清单项——a1：`cmd/quay/capture.go`；a2：`cmd/quay/main.go`、`testdata/paper/help.txt`；a4–a8：六个测试文件；a7、a9：`tools/mutation/` 的五个文件。只在新快照 8 个（`tools/acceptance/` 下七个与 `tools/mutation/mutations-s6.json`），只在旧快照 0 个。产品源码的不同只有一行注释与帮助文字。
+   - 第二条，逐函数反汇编（`d3/fncompare.py` 就是 a2 定稿的那份，sha256 `dd819554…`；输出在 `d3/fncompare/`）：9764 个函数，没有只在一侧的；共识口径（去掉地址与数值之后指令序列相同）全部相同。加强口径（保留立即数）两个函数共 3 条指令不同，逐条解释如下，字节数是从 `f9ac9a2` 与现在的 `cmd/quay/main.go` 里把字符串取出来数的：`main.runBacktest` 第 137 条 `mov $0x63` 变 `mov $0x11d`，是 backtest 命令说明的 99 变 285 字节；`main.runPaper` 第 85 条 `mov $0x58` 变 `mov $0xac`，是 `--ws-url` 参数说明的 88 变 172 字节；`main.runPaper` 第 130 条 `mov $0x87` 变 `mov $0x170`，是 paper 命令说明的 135 变 368 字节。三段文字各对应一条，没有别的小。**订正 a2 时的说法**：当时比较脚本每个函数只记第一处不同，我把 `runPaper` 的 `0x58` 变 `0xac` 笼统说成「说明文字的长度」；它是 `--ws-url` 那句的长度，paper 整段说明的长度是第 130 条。这次补了 `out/s7-golden.3mdmpe/d3_fncompare_detail.py`（调用同一个比较脚本的规范化函数，把全部不同的指令列出来）。
+   - 第三条，最终二进制回放线上录制的整个证据目录副本，四个账本逐字节相同（见上面第 5 项）。
+8. **S6 的 26 项变异**（17:08:31–17:24:32；`python3 -B run.py mutate` 退出 0；结果 `out/s7-final.27Nw6y/mutation-results.json`）：**killed 24、crash 1（M15）、not_applicable 1（M25）**，没有存活。与 S6-4d（killed 23、crash 2、not_applicable 1）逐项对比，只有 M6a 由 crash 变为 killed——`TestLiveQueueOverflow` 的断言（`live_gap_test.go:592`），输出里没有 panic，正是 D2 的预期；M15 仍靠崩溃检出（`cmd/quay/capture.go:52` index out of range）。24 个 killed 项都有带 `_test.go:行号` 的断言消息，输出里都没有 panic 字样。75 个阶段结果里没有超时、OOM、缺峰值或 `docker kill` 出错，容器都已删；内存峰值最大 351 MiB；测试阶段合计 895 秒，最慢的是 M18（66.2 秒）。定义读自冻结快照里的 `mutations-s6.json`（sha256 `73cec37d…`，26 条）。逐项的检出用例与定性还没做，结果表还没拷回 `tools/mutation/`。
+
+**过程中的问题，如实记**（都是现写脚本出的错，没有涉及产品代码或入库工具）：
+
+- `run_host_checks.py` 前两次运行中断：一次把数据集目录当成 K 线文件传给了重算函数；一次帮助基线的文件名写错（实际是 `after-backtest_--help.txt` 这样的下划线写法）。第三次通过。
+- `sample_replay.py` 前三次没有跑完或报了失败：(1) 复制样本之前没有先建目录；(2) 我给的相对路径多了一层 `../`；(3) 三处断言写错——把「与原会话相同」套到了 `bars_sha256` 上、只在新快照的文件漏算了 `mutations-s6.json`、把 `runPaper` 的第一处不同当成了整段说明的长度。查清之后订正，第四次通过。第 (3) 条顺带纠正了上面两处已有的说法（第 4085 行、a2 的解释）。
+
+**还没做的**（按方案第四节的序号）：
+
+- 第 5 项的入口与用例对应表：七个用例名方案里已给出（`TestLiveFinalBars`、`TestLoadTamper`、`TestParseConfig*`、`TestNoLookaheadSignalsMode`、`TestParsePageOK`、`TestMergeCounts`、`TestMergeConflict`），逐个核实用例内容与它守住的那一句、把对应表记进 RECORD，这一步没做。它们都在第 1 项的全量测试与竞态检测里跑过（那两个阶段不带 `-run`）。
+- 352 项的全量变异（`run_all.py`，一次全量、按定义顺序，`--out` 指到新的 `all-results-s7.tsv`，不经 `merge_results.py`）没有开始。
+- 26 项的逐项定性；两个运行器的结果表、identity 与启动记录拷回 `tools/mutation/`；结案表标明每项出自哪个运行器。
+- 两个证据目录的 `SHA256SUMS`、泄漏扫描与证据索引（索引里写明 `accept-copy` 是什么）。提醒：`out/s7-final.27Nw6y/` 现在是 3.3 GB、52585 个文件，其中 `go-cache/` 与 26 个 `mutant-*/` 占了绝大多数（不含它们是 678 个文件、19 MB）；`out/s7-golden.3mdmpe/` 是 790 个文件、12 MB。清单要不要把缓存与变异体副本排除在外，关闭时再定（S6-4d 那份同类目录没有做清单，只记了大小）。
+- `tools/mutation/README.md` 的「S7 最终结论」；PLAN 第 25、64 行「351 项只覆盖 S3、S4 代码的冻结快照」的说法按共识改写；RECORD 的「S7 关闭」汇总；五席按证据复核；PLAN 把 S7 标完成。冻结之后 `tools/` 下新增或改动的只应是结果表、identity、启动记录与 README 的那一节。
+
+**恢复入口**。先读本节，核对工作区干净、冻结源码没变（在 `out/s7-final.27Nw6y/` 里跑 `python3 -B -c "import run; print(run.verify_source())"`，应打印 `2c3e1fdf…`）。然后跑 352 项的全量（约数小时，放后台，期间不要并行别的重任务）：
+
+```bash
+cd /home/zxz/personal/quay && export PATH=/usr/local/go/bin:$PATH GOTOOLCHAIN=local
+export GOMODCACHE=$(go env GOMODCACHE) GOCACHE=$PWD/out/s7-final.27Nw6y/go-cache
+sh out/s7-final.27Nw6y/mutation/run_docker.sh --src $PWD/out/s7-final.27Nw6y/source \
+    --out $PWD/out/s7-final.27Nw6y/all-results-s7.tsv
+```
+
+跑完依次做：结果定性（预期之外的存活先定性，`timeout`、`error`、`resource` 不算检出）→ 结果表与 identity 拷回 → README 与 PLAN → 入口与用例对应表 → 清单、泄漏扫描、证据索引 → 五席复核 → 关闭 S7 → 本地提交（不推送）。验收中如果要改源码或入库工具，回到 S7-a，换新证据目录整体重来。
