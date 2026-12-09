@@ -2,9 +2,11 @@ package dataset
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"example.com/quay/internal/domain"
@@ -111,6 +113,66 @@ func TestCaptureRecoversOnlyWithoutManifest(t *testing.T) {
 	write("bad,complete,row\n")
 	if _, err := LoadCapture(dir); err == nil {
 		t.Fatal("invalid complete row accepted")
+	}
+}
+
+// 有清单时把关的是 dataset.json 的身份：录制完成后改写清单里的身份字段，每一处都要被拒绝。
+func TestCaptureManifestIdentity(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "capture")
+	w, err := OpenCapture(outdir.OSFS{}, dir, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bar := sampleCaptureBar(0)
+	if err := w.Append(bar.ReceivedAtMS, []byte("{}"), bar, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.Finish(CaptureCompleted, "max_bars_reached", 0, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadCapture(dir); err != nil {
+		t.Fatalf("未改动的清单应能读回: %v", err)
+	}
+	original, err := os.ReadFile(filepath.Join(dir, "dataset.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 每个身份字段换成一个本身合法、但不是实时录制身份的值。
+	for _, tc := range []struct{ field, value string }{
+		{"source", "fixture"},
+		{"market", "SIM"},
+		{"instrument", "ETH-USDT"},
+		{"base_unit", "ETH"},
+		{"quote_unit", "USDC"},
+		{"time_mode", TimeModeHistorical},
+		{"gap_policy", GapPolicySparse},
+	} {
+		t.Run(tc.field, func(t *testing.T) {
+			var fields map[string]any
+			if err := json.Unmarshal(original, &fields); err != nil {
+				t.Fatal(err)
+			}
+			fields[tc.field] = tc.value
+			changed, err := json.Marshal(fields)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, "dataset.json"), changed, 0644); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := os.WriteFile(filepath.Join(dir, "dataset.json"), original, 0644); err != nil {
+					t.Error(err)
+				}
+			})
+			_, err = LoadCapture(dir)
+			if err == nil || !strings.Contains(err.Error(), "实时数据集身份无效") {
+				t.Fatalf("改写 %s 之后应报清单身份无效，实际 err=%v", tc.field, err)
+			}
+		})
+	}
+	if _, err := LoadCapture(dir); err != nil {
+		t.Fatalf("还原之后应能读回: %v", err)
 	}
 }
 

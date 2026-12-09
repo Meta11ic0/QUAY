@@ -4,10 +4,11 @@
 # 的 panic 筛查因此不完整；正式复跑之后用它核对完整输出。限额与安全选项和 run_docker.sh 相同。
 #
 # 用法（路径都是宿主上的绝对路径）：
-#   GOCACHE=<宿主上的 Go 缓存目录> sh t36_full_output.sh --src <源码快照目录> --mutations <mutations.py 所在目录> \
-#       --id S4-T36 --out <完整输出.log>
+#   GOCACHE=<宿主上的 Go 缓存目录> GOMODCACHE=<宿主上的 Go 模块缓存目录> sh t36_full_output.sh \
+#       --src <源码快照目录> --mutations <mutations.py 所在目录> --id S4-T36 --out <完整输出.log>
 # 退出码是 go test 的退出码（变异被杀死时非 0）；参数或环境不对时退出 2。stdout 打印一行统计。
 # 容器里的脚本经 stdin 传入：把源码快照复制到容器内的临时目录，施加变异，跑 go test，完整输出原样写出。
+# 模块缓存与 run_docker.sh 相同：只读挂到 /gomod 并设 GOMODCACHE=/gomod（容器不联网，源码依赖 coder/websocket）。
 set -u
 
 image=golang:1.25.14-bookworm
@@ -45,6 +46,9 @@ test -d "$(dirname -- "$out")" || die "--out 的目录不存在"
 test -n "${GOCACHE:-}" || die "请先设置 GOCACHE 指向宿主上的一个目录"
 case ${GOCACHE:-} in /*) ;; *) die "GOCACHE 必须是绝对路径: ${GOCACHE:-}" ;; esac
 test -d "$GOCACHE" || die "GOCACHE 不是目录: $GOCACHE"
+test -n "${GOMODCACHE:-}" || die "请先设置 GOMODCACHE 指向宿主上的 Go 模块缓存目录（go env GOMODCACHE）"
+case ${GOMODCACHE:-} in /*) ;; *) die "GOMODCACHE 必须是绝对路径: ${GOMODCACHE:-}" ;; esac
+test -d "$GOMODCACHE" || die "GOMODCACHE 不是目录: $GOMODCACHE"
 docker image inspect "$image" --format '{{.Id}}' >/dev/null 2>&1 \
     || die "本地没有镜像 $image；本脚本不拉取镜像"
 
@@ -58,8 +62,8 @@ docker run --pull=never --init -i --network none --cgroupns=host \
     --security-opt no-new-privileges \
     --memory=2g --memory-swap=2g --pids-limit=128 \
     --user "$uid:$(id -g)" --cidfile "$cidfile" --workdir /tmp \
-    -v "$src:$src:ro" -v "$defs:$defs:ro" -v "$GOCACHE:$GOCACHE" \
-    -e HOME=/tmp -e GOPATH=/tmp/gopath -e GOCACHE="$GOCACHE" \
+    -v "$src:$src:ro" -v "$defs:$defs:ro" -v "$GOCACHE:$GOCACHE" -v "$GOMODCACHE:/gomod:ro" \
+    -e HOME=/tmp -e GOPATH=/tmp/gopath -e GOCACHE="$GOCACHE" -e GOMODCACHE=/gomod \
     -e HTTP_PROXY=http://127.0.0.1:1 -e HTTPS_PROXY=http://127.0.0.1:1 -e ALL_PROXY=http://127.0.0.1:1 -e NO_PROXY= \
     -e http_proxy=http://127.0.0.1:1 -e https_proxy=http://127.0.0.1:1 -e all_proxy=http://127.0.0.1:1 -e no_proxy= \
     "$image" python3 -B - "$src" "$defs" "$mid" > "$out.part" 2> "$out.stderr" <<'PY'
@@ -88,7 +92,7 @@ try:
             sys.exit(f"{rel}: 原串出现 {text.count(old)} 次（应恰好 1 次）")
         path.write_text(text.replace(old, new, 1), encoding="utf-8")
     env = dict(os.environ, GOTOOLCHAIN="local", GOPROXY="off", GOSUMDB="off", GOWORK="off",
-               GOFLAGS="-buildvcs=false -p=1", GOMAXPROCS="2")
+               GOFLAGS="-buildvcs=false -p=1 -mod=readonly", GOMAXPROCS="2")
     result = subprocess.run(["go", "test", "-count=1", "./..."], cwd=tree, env=env,
                             stdout=sys.stdout, stderr=subprocess.STDOUT)
     sys.stdout.flush()

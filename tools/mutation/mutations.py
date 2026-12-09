@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""quay S3 与 S4 的变异清单。
+"""quay S3 与 S4 的变异清单（S7 订正了 C10、O4、O5，新增 S7-internalized）。
 
 每个变异是一组「文件、原串、替换串」的编辑（同一文件的多处编辑按顺序施加）。
 原串在该文件里必须恰好出现一次；原串一律不跨 gofmt 可能改动的对齐空白（结构体字段、
@@ -174,9 +174,12 @@ _add("C9", MAIN, "图表", "纵轴标签的小数换算写错", [(
 
 _add("C10", MAIN, "图表", "时间按本地时区格式化", [(
     FORMAT,
-    'return time.UnixMilli(ms).UTC().Format("2006-01-02T15:04:05Z")',
-    'return time.UnixMilli(ms).Format("2006-01-02T15:04:05Z")')],
-    "去掉 .UTC()，按进程的本地时区格式化。")
+    L("func utcSecond(ms int64) string {",
+      "\tt := time.UnixMilli(ms).UTC()"),
+    L("func utcSecond(ms int64) string {",
+      "\tt := time.UnixMilli(ms)"))],
+    "去掉 .UTC()，按进程的本地时区格式化。S7 订正：utcSecond 在 S6 改成多行并支持毫秒，"
+    "原串改为函数签名加 t := 一行（axisLabel 里也有同样的 t := …UTC()，带上签名才唯一），意图不变。")
 
 _add("C11", MAIN, "图表", "成交点画在信号点之前（不盖在蜡烛之上）", [(
     CHARTS,
@@ -263,20 +266,20 @@ _add("O3", MAIN, "其他", "非测试代码引入浮点", [(
 
 _add("O4", MAIN, "其他", "非测试代码调用 time.Now", [(
     FORMAT,
-    'func utcSecond(ms int64) string { return time.UnixMilli(ms).UTC().Format("2006-01-02T15:04:05Z") }',
-    L('func utcSecond(ms int64) string {',
+    L("func utcSecond(ms int64) string {",
+      "\tt := time.UnixMilli(ms).UTC()"),
+    L("func utcSecond(ms int64) string {",
       "\t_ = time.Now()",
-      '\treturn time.UnixMilli(ms).UTC().Format("2006-01-02T15:04:05Z")',
-      "}"))],
-    "调用后丢弃结果，行为不变，只有 AST 守卫能拦下。")
+      "\tt := time.UnixMilli(ms).UTC()"))],
+    "调用后丢弃结果，行为不变，只有 AST 守卫能拦下。S7 订正：同 C10。")
 
 _add("O5", MAIN, "其他", "非测试代码引用本地时区", [(
     FORMAT,
-    'func utcSecond(ms int64) string { return time.UnixMilli(ms).UTC().Format("2006-01-02T15:04:05Z") }',
     L("func utcSecond(ms int64) string {",
-      '\treturn time.UnixMilli(ms).In(time.Local).Format("2006-01-02T15:04:05Z")',
-      "}"))],
-    "utcSecond 按本地时区格式化。行变长后 gofmt 会把单行函数展开成三行，替换串直接写成展开后的样子。")
+      "\tt := time.UnixMilli(ms).UTC()"),
+    L("func utcSecond(ms int64) string {",
+      "\tt := time.UnixMilli(ms).In(time.Local)"))],
+    "utcSecond 按本地时区格式化。S7 订正：同 C10，把 .UTC() 换成 .In(time.Local)。")
 
 _add("O6", MAIN, "其他", "槽位宽度的上限不生效", [(
     LAYOUT,
@@ -2210,6 +2213,14 @@ def _natural_key(mid: str):
     parts = re.split(r"(\d+)", mid)
     return tuple((1, int(p)) if p.isdigit() else (0, p) for p in parts if p != "")
 
+
+# ---- S7 新增（S7 遗留清单第 20 条，原 S4-5 第 2 条）----
+_add("S7-internalized", TEST, "后续新增", "internalized 不把清单外原因码换成内部错误", [(
+    "cmd/quay/fetch.go",
+    "fault.Kind == domain.FaultUsage || !domain.IsFailureReason(fault.Reason)",
+    "fault.Kind == domain.FaultUsage")],
+    "S7 遗留清单第 20 条（原 S4-5 第 2 条）：去掉「原因码不在封闭清单内」这一半判定，清单外的 Fault 原样返回。"
+    "S4-O20 之所以等价，正是因为本函数在入口已把清单外原因码换成内部错误。")
 
 MUTATIONS.sort(key=lambda m: (GROUP_ORDER.index(m["group"]), _natural_key(m["id"])))
 

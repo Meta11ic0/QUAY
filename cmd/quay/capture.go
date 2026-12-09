@@ -55,7 +55,7 @@ func replayCapture(dir, configPath, out string, fs outdir.FS) (string, error) {
 	}
 	var cfg *engine.Config
 	var raw []byte
-	// 不给 --config 才取原录制的配置；显式给出属于另一次实验，来源、市场、标的仍由 start.json 把关。
+	// 不给 --config 才取原录制的配置；显式给出属于另一次实验，身份仍由录制目录把关——有清单时是 dataset.json 的身份，无清单的前缀恢复才是 start.json。
 	if configPath == "" {
 		cfg, raw, err = capturedConfig(dir)
 		if err != nil {

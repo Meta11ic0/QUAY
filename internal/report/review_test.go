@@ -881,6 +881,10 @@ func yOnAxis(t *testing.T, ch Chart, v domain.Fixed) int {
 	t.Helper()
 	lo, hi := ratOf(t, ch.Grids[0].Label), ratOf(t, ch.Grids[len(ch.Grids)-1].Label)
 	yLo, yHi := ch.Grids[0].Y, ch.Grids[len(ch.Grids)-1].Y
+	if hi.Cmp(lo) == 0 {
+		// 上下界相除是零：明确报出来，不让辅助函数自己 panic。
+		t.Fatalf("纵轴上下界相等（%s），无法定位 %s", lo.String(), v)
+	}
 	frac := new(big.Rat).Quo(new(big.Rat).Sub(ratOf(t, v.String()), lo), new(big.Rat).Sub(hi, lo))
 	pixels := new(big.Rat).Mul(frac, big.NewRat(int64(yLo-yHi), 1))
 	pixels.Add(pixels, big.NewRat(1, 2))

@@ -2,6 +2,7 @@
 
 连接 OKX 实时行情进行模拟交易并录制可回放会话。
 用 Ctrl-C 中断时退出 130，已录到的部分仍可回放。
+成功行里的 unconfirmed_skipped 是未收盘 K 线的推送行数（通常远大于 K 线根数），duplicates_ignored 是重复的 K 线行数；都只是记录，丢了多少 K 线看 capture/dataset.json 的 missing_count。
 
 参数:
   -config string
@@ -11,4 +12,4 @@
   -out string
     	输出目录（必填），独占创建，父目录须先存在；写入 run.json、capture/（bars.csv、raw/、start.json、dataset.json）、账本、report.html 与 summary.json；用 quay backtest --capture <本目录>/capture --out <新目录> 回放
   -ws-url string
-    	OKX WebSocket 端点（完整 wss 地址；按所在地区替换，默认通用地址） (default "wss://ws.okx.com/ws/v5/business")
+    	OKX WebSocket 端点（完整 wss 地址；按所在地区替换，默认通用地址。不要用带 8443 端口的地址，当前版本会在握手后把它当作断线） (default "wss://ws.okx.com/ws/v5/business")

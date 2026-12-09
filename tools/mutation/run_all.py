@@ -69,8 +69,9 @@ def go_env() -> dict:
     env["GOPROXY"] = "off"
     env["GOSUMDB"] = "off"
     env["GOWORK"] = "off"
-    # 快照不含 Git 元数据，即使暂存目录的上层碰巧存在 .git。
-    env["GOFLAGS"] = "-buildvcs=false -p=1"
+    # 快照不含 Git 元数据，即使暂存目录的上层碰巧存在 .git。-mod=readonly：模块缓存是只读挂进容器的，
+    # 也不许 go 命令改快照里的 go.mod 与 go.sum。
+    env["GOFLAGS"] = "-buildvcs=false -p=1 -mod=readonly"
     env["GOMAXPROCS"] = "2"
     return env
 

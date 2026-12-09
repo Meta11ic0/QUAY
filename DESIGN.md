@@ -174,7 +174,7 @@ source,id,market,instrument,event_time_ms,available_at_ms,target_base
 
 ## 6. 报告、诊断和退出码
 
-`backtest` 和 `paper` 都把输出放进独占创建的目录，父目录须先存在。整次运行使用固定字段和稳定顺序，机器可读文件为 UTF-8。发布完整输出后才写成功版 `summary.json`。可收尾的失败写 `failure.json` 和相应状态的摘要。连摘要也无法写出时，用 stderr 和退出码追踪，未见成功摘要的目录只按中间产物检查。验收时看退出码、摘要状态和文件一致性三项。
+`backtest` 和 `paper` 都把输出放进独占创建的目录，父目录须先存在。整次运行使用固定字段和稳定顺序，机器可读文件为 UTF-8。发布完整输出后才写成功版 `summary.json`。可收尾的失败写 `failure.json` 和相应状态的摘要。连摘要也无法写出时，用 stderr 和退出码追踪，未见成功摘要的目录只按中间产物检查。验收时看退出码、摘要状态和文件一致性三项。命令成功时 stdout 只有一行成功行，以 `ok out=<输出目录> mode=<模式> bars=<根数> signals=<数> fills=<数> final_equity=<值>` 开头，后面按命令再接几个字段；进度和诊断都写 stderr。实时模拟与回放的其余字段见 7.3 节。
 
 | 文件 | 必要内容 |
 | --- | --- |
@@ -194,6 +194,7 @@ source,id,market,instrument,event_time_ms,available_at_ms,target_base
 | `summary.json` 的 `stop_reason` | 正常跑完用 `completed`；达到 `--max-bars` 用 `max_bars_reached`；用户中断用 `user_interrupted`；上游断线／停滞／队列满／行情过期用 `upstream_interrupted`；数据契约错误用 `data_error`；本地读写故障用 `io_error`；引擎内部错误（如账本金额超出 8 位定点范围）用 `internal_error` |
 | `summary.json` 的 `status` | 正常结束用 `completed`；数据契约错误、本地读写故障与引擎内部错误用 `failed`；用户中断或上游中断用 `interrupted` |
 | `capture_status`（`capture/dataset.json` 与回放 `run.json`） | 正常定额结束用 `completed`；断线或用户中断后完整落盘用 `interrupted`；强杀后从连续前缀恢复用 `recovered_prefix` |
+| 录制的 `stop_reason`（`capture/dataset.json`，回放时抄进 `run.json`） | `completed` 时只有 `max_bars_reached`；`interrupted` 时用 `user_interrupted`、`upstream_interrupted`、`data_error`、`io_error`、`internal_error`。回放的成功行里这个字段显示为 `capture_stop`，前缀恢复没有这个字段 |
 | `failure.json` 最小字段 | `schema_version`（整数 `1`）、`command`、`source`（无外部源时留空字符串）、`exit_code`（整数）、`location`（出错时刻、文件名或行号，无则留空）、`reason`（简短机器可读码）、`message`（人类可读说明） |
 
 | 退出码 | 使用情形 | 摘要 |
@@ -225,7 +226,7 @@ source,id,market,instrument,event_time_ms,available_at_ms,target_base
 
 ### 7.3 OKX 在线模拟和重复回放
 
-连接 `wss://ws.okx.com/ws/v5/business`，通过公开业务频道接收一分钟 K 线。`paper --ws-url <url>` 可以选相应地区的 TLS 加密 WebSocket 端点（`wss://`），默认使用上面的通用地址。握手和订阅确认分别限制 10 秒。收到第一根有效 K 线之前，连接失败最多共尝试 3 次，间隔 1、2 秒。客户端送出以下订阅请求。
+连接 `wss://ws.okx.com/ws/v5/business`，通过公开业务频道接收一分钟 K 线。`paper --ws-url <url>` 可以选相应地区的 TLS 加密 WebSocket 端点（`wss://`），默认使用上面的通用地址。不要用带 8443 端口的地址：按 OKX 文档，那种端点在握手后会先发一条 `notice`，连接本应保持，而当前版本把任何 `notice` 都当作断线并结束连接（见第 10 节「已知限制」）。握手和订阅确认分别限制 10 秒。收到第一根有效 K 线之前，连接失败最多共尝试 3 次，间隔 1、2 秒。客户端送出以下订阅请求。
 
 ~~~json
 {"id":"paper1","op":"subscribe","args":[{"channel":"candle1m","instId":"BTC-USDT"}]}
@@ -241,9 +242,11 @@ source,id,market,instrument,event_time_ms,available_at_ms,target_base
 
 建连前先创建输出及 `capture/` 目录，原子保存 `run.json`（含经验证的有效配置）及 `capture/start.json`。后者记录来源、市场、标的、单位、周期、`time_mode=recorded-receive` 和 `gap_policy=dense`。写出 `capture/bars.csv` 表头并同步。这些文件建齐后才可接受第一根数据。仅当帧含本次新接受的最终 K 线时，将接收时间和原始正文保存到 `capture/raw/<递增编号>.json`，再逐根把最终 K 线写入 `capture/bars.csv`，刷新缓冲并调用 `File.Sync`，成功后才喂入引擎。每帧最多 1 MiB，超限结束会话并记错误。只含未确认、重复或心跳内容的帧累计计数。收尾时为所有完整、已校验的接受行写 `capture/dataset.json`，还要保存本次的 `capture_status` 和 `stop_reason`。至少有一根已接受 K 线才生成清单。
 
+终端输出写在两处。进度写 stderr：订阅确认后一行「已订阅 candle1m BTC-USDT，等待第一根收盘 K 线」，此后每接受一根写一行「已录制第 i/n 根 K 线（开盘 <UTC>），收盘后 <毫秒> 毫秒收到」；不限额时只写「第 i 根」，接收时刻早于收盘时改写成「收盘前 … 毫秒收到（本机时钟可能比 OKX 慢）」。成功时 stdout 只有一行成功行，公共字段之后是 `stop=<终止原因> duplicates_ignored=<数> unconfirmed_skipped=<数>`：`unconfirmed_skipped` 是未收盘 K 线的推送行数，通常远大于 K 线根数；`duplicates_ignored` 是重复的 K 线行数；两者只是记录，丢了多少根看 `capture/dataset.json` 的 `missing_count`。失败或中断时 stderr 先写以 `quay paper: ` 开头的错误行（可能不止一行），最后一行说明输出目录里留下了什么：零根时是「已保留输出目录 <目录>（尚未录到 K 线，没有清单，不能回放）」，后接按终止原因给的建议；已经录到根数时写明根数，有清单的写 `capture_status` 与回放命令，没有清单的写明只取连续前缀，或者写明不能回放的原因。
+
 会话接受第一根之后，遇断线、缺口、队列已满、过期行情或同键冲突，冻结整场会话，取消待执行意向，保存最后连续位点。网络和迟到按 `interrupted` 退出 3，输入冲突按 `failed` 退出 2，文件写入等本地故障按 `failed` 退出 4。用户中断退出 130，摘要标 `interrupted`。下一次启动使用新目录和新账本状态。可以另行下载断线期间的历史行情研究，原账户不会补填旧开盘的成交。故障收尾一律使用 `session_interrupted` 取消尚未兑现的意向。
 
-`backtest --capture <paper_dir>/capture` 使用保存的可用时间回放，只接受 `mode=strategy`。默认取父目录 `run.json` 的配置，显式 `--config` 视为另一次实验，两个模式都用新输出目录。回放报告的 `status` 表示这次命令，另在 `run.json` 用 `capture_status` 与 `stop_reason` 保留原录制状态与终止原因。已落清单的会话须先校验指纹，并以原会话的完成或中断状态处理期末意向。若强制终止留下 `capture/start.json`、`run.json` 和 CSV 但没有清单，仅取完整可校验的连续前缀，最后无 LF 结束的半行可以忽略，完整行坏掉或没有有效 K 线就退出 2。此种回放的 `capture_status=recovered_prefix`，以中断规则处理期末意向。正常完成的实时会话和原配置回放的成交、净值应逐字节一致。
+`backtest --capture <paper_dir>/capture` 使用保存的可用时间回放，只接受 `mode=strategy`。默认取父目录 `run.json` 的配置，显式 `--config` 视为另一次实验，两个模式都用新输出目录。`run.json` 的 `config_sha256` 相应有两种取法：`paper` 与默认回放记规范化配置的指纹，默认回放沿用父目录 `run.json` 的值；`backtest --dataset --config` 与显式给 `--config` 的回放记配置文件原始字节的指纹。所以即使配置内容相同，显式给 `--config` 的回放与默认回放的 `run.json`、`report.html` 也会不同。回放成功时 stdout 的成功行在公共字段之后是 `capture_status=<原录制状态> capture_stop=<原录制的终止原因>`，后一个字段只在前缀恢复时没有。回放报告的 `status` 表示这次命令，另在 `run.json` 用 `capture_status` 与 `stop_reason` 保留原录制状态与终止原因。已落清单的会话须先校验指纹，并以原会话的完成或中断状态处理期末意向。若强制终止留下 `capture/start.json`、`run.json` 和 CSV 但没有清单，仅取完整可校验的连续前缀，最后无 LF 结束的半行可以忽略，完整行坏掉或没有有效 K 线就退出 2。此种回放的 `capture_status=recovered_prefix`，以中断规则处理期末意向。正常完成的实时会话和原配置回放的成交、净值应逐字节一致。
 
 ## 8. 五根 K 线的手算样本
 
@@ -457,3 +460,19 @@ go build -o bin/quay ./cmd/quay
 一旦要验证挂单能否成交，就应开始保存逐笔和盘口变化，加入数据新鲜度、价差、成交量上限和队列位置的假设。研究分钟规则时可以先把问题限定在 K 线上。要判断跨参数的效果，分开研究区间、参数筛选区间与样本外验证区间。产出稳定之后，根据数据体积和查询时延决定是否迁入列式文件和嵌入式分析库。
 
 如果往后要接实时外部信号，可以增加本机 HTTP 入站接口，先把信号带接收时间追加到持久日志，由单一引擎处理，继续沿用来源、ID、去重和迟到规则。账户与交易所连通是独立阶段，还会增加订单确认、撤单、限额、断线和状态核对。当前程序的所有成交都由模拟器计算。
+
+### 已知限制
+
+下面几条是 2026-12-09 收口时确认过、暂不修改的行为。明细与去留在实施记录的 S7 挂起清单里。
+
+| 现象 | 影响 | 规避 |
+| --- | --- | --- |
+| 实时模拟把任何 `event=notice` 都当作断线，不按 `code` 区分。按 OKX 文档，带 8443 端口的端点在握手后会先发一条 `notice`，连接本应保持 | 指到那种端点时，首根前会尝试 3 次，每次都以「收到断连通知」结束，最后零根、退出 3 | 用默认的通用地址，不要给 `--ws-url` 指带 8443 端口的地址 |
+| 文本心跳的路径只有离线用例证明：OKX 推送约每秒一行，20 秒没帧才发 `ping`，线上验收时一次都没触发。`unconfirmed_skipped` 只计数，不带时间戳 | 线上证据不覆盖「无帧 20 秒后发 ping、10 秒内等 pong」这条路径；未收盘行只看得到总数 | 无需操作。评估断线风险时知道这条路径没有线上样本 |
+| 「已订阅」与进度行在消费循环里同步写 stderr，写失败被忽略 | stderr 接到没人读的管道时，按每分钟一行、管道 64 KiB 估算约 11 小时后堵满，消费循环会卡住且没有超时；stderr 被关闭时进程以 SIGPIPE 结束，已录到的部分走前缀恢复 | 长时间运行时把 stderr 重定向到文件，或者用 `--max-bars` 限额 |
+| 只有 Ctrl-C（SIGINT）按用户中断收尾、退出 130；SIGTERM 是默认处置，不做收尾 | 被 SIGTERM 结束的会话没有清单，回放只取连续前缀 | 要中断时用 Ctrl-C；被 SIGTERM 结束后，回放的结果以前缀为准 |
+| 写清单失败时，`failure.json` 里 `bars_sha256` 为空，`row_count` 取的是引擎处理过的根数 | 失败目录里这两个字段不能当真 | 以 stderr 收尾行里的根数（已同步的行数）和 `capture/bars.csv` 为准 |
+| 实时录制的 `capture/raw/` 没有文件数与总量的上限，只有单帧 1 MiB 的限制 | 不限额长时间运行会持续占用磁盘 | 用 `--max-bars` 限额，或运行后清理不再需要的输出目录 |
+| 成功路径不记首根前的连接尝试次数 | 只能由「已订阅」一行在 stderr 里的行数间接推出 | 需要时看 stderr |
+| `fetch --base-url` 的两处报错不够完整：空主机加坏端口时只报端口，不提缺主机名；`https://:443` 的「缺少主机名」不带「请改为」 | 报错要多读一步才知道怎么改 | 按 7.1 节的格式给全协议与主机名 |
+| 把录制输出目录（不是它的 `capture/` 子目录）传给 `backtest --capture` 时，报错是「start.json: 文件不存在」，没有提示应该用子目录 | 报错没有直接指出改法，退出 2，不建输出目录 | `--capture` 指到 `<输出目录>/capture`；`paper --help` 里 `--out` 的说明与失败时的收尾行给出的都是这个完整路径 |

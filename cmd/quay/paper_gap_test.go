@@ -580,7 +580,7 @@ func TestPaperGapReplayPrefixContracts(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 「缺start」「来源不符」「标的不符」都在无清单的前缀恢复上改 start.json；有清单时把关的是 dataset.json，这里没有用例。
+	// 「缺start」「来源不符」「标的不符」都在无清单的前缀恢复上改 start.json；有清单时把关的是 dataset.json 的身份，见 TestPaperGapReplayManifestIdentity。
 	for _, tc := range []struct {
 		name     string
 		explicit bool
@@ -688,6 +688,90 @@ func TestPaperGapReplayPrefixContracts(t *testing.T) {
 				}
 				if !bytes.Equal(gapRead(t, base.out, "orders.csv"), gapRead(t, out, "orders.csv")) {
 					t.Error("恢复订单与原中断账本不一致")
+				}
+			}
+		})
+	}
+}
+
+// 有清单的录制配显式 --config：把关的是 dataset.json 的身份，不再读 start.json。
+// 对照组必须同样显式给 --config：显式配置时 config_sha256 取配置文件的原始字节，
+// 默认回放则沿用原 run.json 的值，两者的 run.json 与 report.html 本来就不同。
+func TestPaperGapReplayManifestIdentity(t *testing.T) {
+	r := gapSession(t, paperInput{stream: okx.LiveInput{MaxBars: 4}}, gapPrices("100", "110", "100", "120"), false)
+	explicitConfig := filepath.Join(t.TempDir(), "alternate.json")
+	alternate := bytes.Replace(gapRead(t, ".", goldenSMASettings), []byte(`"1000.00000000"`), []byte(`"2000.00000000"`), 1)
+	if err := os.WriteFile(explicitConfig, alternate, 0644); err != nil {
+		t.Fatal(err)
+	}
+	copy := func(t *testing.T) string {
+		t.Helper()
+		p := filepath.Join(t.TempDir(), "paper")
+		if err := os.CopyFS(p, os.DirFS(r.out)); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	for _, tc := range []struct{ name, field, value string }{
+		{"来源", "source", "fixture"},
+		{"市场", "market", "SIM"},
+		{"标的", "instrument", "ETH-USDT"},
+		{"基础资产单位", "base_unit", "ETH"},
+	} {
+		t.Run("改清单的"+tc.name, func(t *testing.T) {
+			p := copy(t)
+			d := gapDoc(t, p, "capture/dataset.json")
+			d[tc.field] = tc.value
+			b, err := json.Marshal(d)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(p, "capture/dataset.json"), b, 0644); err != nil {
+				t.Fatal(err)
+			}
+			out := filepath.Join(t.TempDir(), "replay")
+			_, err = replayCapture(filepath.Join(p, "capture"), explicitConfig, out, outdir.OSFS{})
+			if gapCode(err) != 2 {
+				t.Fatalf("改写清单的 %s 之后应退出 2，实际 exit=%d err=%v", tc.field, gapCode(err), err)
+			}
+			var fl *flagged
+			if !errors.As(err, &fl) || fl.flag != "--capture" {
+				t.Fatalf("应归因到 --capture: %v", err)
+			}
+			if _, statErr := os.Stat(out); !errors.Is(statErr, os.ErrNotExist) {
+				t.Fatalf("不应创建输出目录: %v", statErr)
+			}
+		})
+	}
+	for _, tc := range []struct {
+		name   string
+		mutate func(*testing.T, string)
+	}{
+		{"删start", func(t *testing.T, p string) {
+			if err := os.Remove(filepath.Join(p, "capture/start.json")); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"改start的来源", func(t *testing.T, p string) {
+			path := filepath.Join(p, "capture/start.json")
+			if err := os.WriteFile(path, bytes.Replace(gapRead(t, p, "capture/start.json"), []byte("okx-paper"), []byte("fixture"), 1), 0644); err != nil {
+				t.Fatal(err)
+			}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			reference, changed := copy(t), copy(t)
+			tc.mutate(t, changed)
+			refOut, out := filepath.Join(t.TempDir(), "replay"), filepath.Join(t.TempDir(), "replay")
+			if _, err := replayCapture(filepath.Join(reference, "capture"), explicitConfig, refOut, outdir.OSFS{}); err != nil {
+				t.Fatalf("对照组: %v", err)
+			}
+			if _, err := replayCapture(filepath.Join(changed, "capture"), explicitConfig, out, outdir.OSFS{}); gapCode(err) != 0 {
+				t.Fatalf("有清单时不应再读 start.json，实际 err=%v", err)
+			}
+			for _, name := range []string{"run.json", "signals.csv", "orders.csv", "fills.csv", "equity.csv", "summary.json", "report.html"} {
+				if !bytes.Equal(gapRead(t, refOut, name), gapRead(t, out, name)) {
+					t.Errorf("%s 与对照组不同", name)
 				}
 			}
 		})

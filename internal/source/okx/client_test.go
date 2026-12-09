@@ -42,6 +42,10 @@ func wantOK(t *testing.T, res *Result, fault *domain.Fault, bars, pages int) {
 func wantFault(t *testing.T, res *Result, fault *domain.Fault, reason string, code int) *domain.Fault {
 	t.Helper()
 	if fault == nil {
+		// 调用方可以不给结果（只关心失败的用例传 nil），这时不能解引用。
+		if res == nil {
+			t.Fatalf("应以 %s 失败，却成功了", reason)
+		}
 		t.Fatalf("应以 %s 失败，却成功了（%d 根）", reason, len(res.Bars))
 	}
 	if fault.Reason != reason || domain.ExitCodeOf(fault) != code || !domain.IsFailureReason(fault.Reason) {

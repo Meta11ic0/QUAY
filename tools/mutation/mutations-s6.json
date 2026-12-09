@@ -1,0 +1,240 @@
+[
+  {
+    "id": "K1",
+    "title": "K1 缺 pong 不超时（对照）",
+    "path": "internal/source/okx/live.go",
+    "old": "if waitingPong && !p.at.Before(pongDue) {",
+    "new": "if false {",
+    "source": "run_mut.py",
+    "definition_sha256": "4c609ab97a438a26752c2087221de2dc5c22bed40a6ec5a24e5f3403ba92851e"
+  },
+  {
+    "id": "K2",
+    "title": "K2 恢复时不忽略半行（对照）",
+    "path": "internal/dataset/capture.go",
+    "old": "if recoverPrefix && len(raw) > 0 && raw[len(raw)-1] != '\\n' {",
+    "new": "if false {",
+    "source": "run_mut.py",
+    "definition_sha256": "4ec3ae1c79527a17b54ab6d69ae4f762c1cb3fc85c6adf0cf99511092a26774b"
+  },
+  {
+    "id": "K3",
+    "title": "K3 断线后仍按完成收尾（对照）",
+    "path": "cmd/quay/paper.go",
+    "old": "case domain.FaultUpstream:\n\t\t\tstop = report.StopUpstreamInterrupted",
+    "new": "case domain.FaultUpstream:\n\t\t\tstop = report.StopInternalError",
+    "source": "run_mut.py",
+    "definition_sha256": "0be1eab4eddd876fa6c16bca54c89245a435ca11baf931b68f5c3a215d428ced"
+  },
+  {
+    "id": "M1",
+    "title": "M1 首根之后仍重连",
+    "path": "internal/source/okx/live.go",
+    "old": "if err == nil || ctx.Err() != nil || s.stats.Accepted != 0 ||\n",
+    "new": "if err == nil || ctx.Err() != nil ||\n",
+    "source": "run_mut.py",
+    "definition_sha256": "3594dd4cf7b7825ce4d377326f535751583831a080398824875887bced1a12b7"
+  },
+  {
+    "id": "M2",
+    "title": "M2 event=error 被忽略",
+    "path": "internal/source/okx/live.go",
+    "old": "return liveFault(m.reason, \"业务错误 code=%s\", echoShort(m.code))",
+    "new": "continue",
+    "source": "run_mut.py",
+    "definition_sha256": "977e2fcbed5cfb00e9dccaa12b535189aec725b4a563d05d55b2d970ac574d0f"
+  },
+  {
+    "id": "M2b",
+    "title": "M2b 50011 不判为限流",
+    "path": "internal/source/okx/live_packet.go",
+    "old": "if m.code == \"50011\" {",
+    "new": "if m.code == \"\" {",
+    "source": "run_mut.py",
+    "definition_sha256": "8a131bb7692e96fd449dfa41ad08e111d8202f9b66136f988ccab2e30313c467"
+  },
+  {
+    "id": "M3",
+    "title": "M3 event=notice 被忽略",
+    "path": "internal/source/okx/live.go",
+    "old": "return liveFault(domain.ReasonUpstreamNetwork, \"收到断连通知 code=%s\", echoShort(m.code))",
+    "new": "continue",
+    "source": "run_mut.py",
+    "definition_sha256": "60c63f089b12340b3308a79c2f6aeaf257b2841d68d0d53feee04b1de8559432"
+  },
+  {
+    "id": "M4",
+    "title": "M4 订阅确认不设超时",
+    "path": "internal/source/okx/live.go",
+    "old": "\t\tif !subscribed && !p.at.Before(ackDue) {\n\t\t\treturn liveFault(domain.ReasonUpstreamTimeout, \"等待订阅确认超时\")\n\t\t}\n",
+    "new": "",
+    "source": "run_mut2.py",
+    "definition_sha256": "9ef749093203b09fdbbbeada6265225a6f522667beb23b6e2127b21ba538248d"
+  },
+  {
+    "id": "M5",
+    "title": "M5 首根之前不判 120 秒停滞",
+    "path": "internal/source/okx/live.go",
+    "old": "if subscribed && !p.at.Before(lastBar.Add(barLimit)) {",
+    "new": "if subscribed && s.stats.Accepted != 0 && !p.at.Before(lastBar.Add(barLimit)) {",
+    "source": "run_mut.py",
+    "definition_sha256": "fe1411ca7f2a22ed8078a8a8c04421f08a1b1ceb446d9496c149a2da736e9859"
+  },
+  {
+    "id": "M6a",
+    "title": "M6a consume 不在循环头查队列满",
+    "path": "internal/source/okx/live.go",
+    "old": "\t\tselect {\n\t\tcase <-overflow:\n\t\t\treturn liveFault(domain.ReasonUpstreamNetwork, \"等待处理的行情帧已满\")\n\t\tdefault:\n\t\t}\n\t\tdeadline := ackDue\n",
+    "new": "\t\tdeadline := ackDue\n",
+    "source": "run_mut.py",
+    "definition_sha256": "c53175f1ded30371bd2af972fd150658f4e5b5427de290855c8a633e7debca5c"
+  },
+  {
+    "id": "M6b",
+    "title": "M6b consume 不在 select 里查队列满",
+    "path": "internal/source/okx/live.go",
+    "old": "\t\tcase <-overflow:\n\t\t\ttimer.Stop()\n\t\t\treturn liveFault(domain.ReasonUpstreamNetwork, \"等待处理的行情帧已满\")\n\t\tcase p = <-packets:\n",
+    "new": "\t\tcase p = <-packets:\n",
+    "source": "run_mut.py",
+    "definition_sha256": "0681b2e80ad49c348ecbea0ab09363ebadb0d7b88805472f9bb492c9f74711f4"
+  },
+  {
+    "id": "M7",
+    "title": "M7 非文本帧不报错",
+    "path": "internal/source/okx/live.go",
+    "old": "\t\tif p.kind != websocket.MessageText {\n\t\t\treturn liveFault(domain.ReasonUpstreamBadResponse, \"收到非文本帧\")\n\t\t}\n",
+    "new": "",
+    "source": "run_mut.py",
+    "definition_sha256": "b23ae46a0f1ad3c97d9f035d954059ffc4e8cfdab51a6e419c5c9aba9f0f6653"
+  },
+  {
+    "id": "M8",
+    "title": "M8 可用时刻不要求单调",
+    "path": "internal/source/okx/live.go",
+    "old": "bar.AvailableAtMS = max(received, bar.CloseTimeMS, s.last.AvailableAtMS)",
+    "new": "bar.AvailableAtMS = max(received, bar.CloseTimeMS)",
+    "source": "run_mut.py",
+    "definition_sha256": "2526c89d06211fcaf995230957c28096124a6d5c593c0252ec7d7d53bdead4bd"
+  },
+  {
+    "id": "M9",
+    "title": "M9 订阅确认不核对 id",
+    "path": "internal/source/okx/live.go",
+    "old": "if m.matches && m.id == liveID && !subscribed {",
+    "new": "if m.matches && !subscribed {",
+    "source": "run_mut.py",
+    "definition_sha256": "1340857129255a62580f92af4e3ba862a3aeb060e318731f6f70c290ea767f9d"
+  },
+  {
+    "id": "M10",
+    "title": "M10 重复订阅确认再次生效",
+    "path": "internal/source/okx/live.go",
+    "old": "if m.matches && m.id == liveID && !subscribed {",
+    "new": "if m.matches && m.id == liveID {",
+    "source": "run_mut.py",
+    "definition_sha256": "8a48599a68a3f4222d55386c0282a6db121ca901e7b278d3d71802010d366218"
+  },
+  {
+    "id": "M11",
+    "title": "M11 接收时刻为零也接受",
+    "path": "internal/source/okx/live.go",
+    "old": "\t\tif received <= 0 {\n\t\t\treturn false, liveRowFault(domain.ReasonDataBadRow, where, \"接收时间须为正\")\n\t\t}\n",
+    "new": "",
+    "source": "run_mut.py",
+    "definition_sha256": "739ba8b9304246dc2516a5e988f5a1be74c617da63f8357e3d14807dc56b7cd0"
+  },
+  {
+    "id": "M12",
+    "title": "M12 发送订阅失败不报错",
+    "path": "internal/source/okx/live.go",
+    "old": "\t\treturn liveFault(domain.ReasonUpstreamNetwork, \"发送订阅失败\")\n",
+    "new": "\t\treturn nil\n",
+    "source": "run_mut3.py",
+    "original_old": "\t\t\treturn liveFault(domain.ReasonUpstreamNetwork, \"发送订阅失败\")\n",
+    "original_new": "\t\t\treturn nil\n",
+    "definition_sha256": "64b5fdcb1a1c84b36155d625f2cb11c1fad5d96119491142bec1abe8a20a8e16"
+  },
+  {
+    "id": "M13",
+    "title": "M13 恢复前缀按完成收尾",
+    "path": "cmd/quay/capture.go",
+    "old": "if cap.Status == dataset.CaptureCompleted {",
+    "new": "if cap.Status == dataset.CaptureCompleted || cap.Status == dataset.CaptureRecovered {",
+    "source": "run_mut.py",
+    "definition_sha256": "bd74943c8e8106cd6484722f55d79705509bf533a0e97fda0b5372c289815a0f"
+  },
+  {
+    "id": "M14",
+    "title": "M14 恢复前缀不再校验 start.json",
+    "path": "internal/dataset/capture.go",
+    "old": "\t\tif err := checkCaptureStart(dir); err != nil {\n\t\t\treturn nil, err\n\t\t}\n",
+    "new": "",
+    "source": "run_mut.py",
+    "definition_sha256": "024685ada8842aa0e75140038e97082841c1c2be345549938e28c3c28f242c9f"
+  },
+  {
+    "id": "M15",
+    "title": "M15 无数据行不报错（零根）",
+    "path": "internal/dataset/bars.go",
+    "old": "\tif len(lines) == 1 {\n\t\treturn nil, fmt.Errorf(\"bars.csv: 无数据行（至少一根）\")\n\t}\n",
+    "new": "",
+    "source": "run_mut.py",
+    "definition_sha256": "ed203f0fce937ffc946204dee4a38238b5efb83141cfc31132d17832d026c5d8"
+  },
+  {
+    "id": "M16",
+    "title": "M16 重复帧也刷新停滞水位",
+    "path": "internal/source/okx/live.go",
+    "old": "\t\t\t\tif s.stats.Accepted > before {\n\t\t\t\t\tlastBar = p.at\n\t\t\t\t}\n",
+    "new": "\t\t\t\t_ = before\n\t\t\t\tlastBar = p.at\n",
+    "source": "run_mut3.py",
+    "definition_sha256": "5151413cdb817d414d701212a557466ff9d490ed57b1620e63b4ed269caacded"
+  },
+  {
+    "id": "M22",
+    "title": "M22 输入冲突的终止原因记成内部错误",
+    "path": "cmd/quay/paper.go",
+    "old": "case domain.FaultInput:\n\t\t\tstop = report.StopDataError",
+    "new": "case domain.FaultInput:\n\t\t\tstop = report.StopInternalError",
+    "source": "run_mut2.py",
+    "definition_sha256": "482f53c9b9db1cf684d1c716485249c6f6df865bca5d88827740319d55f8f814"
+  },
+  {
+    "id": "M25",
+    "title": "M25 恢复前缀配显式配置时不校验原 run.json",
+    "path": "cmd/quay/capture.go",
+    "old": "if configPath == \"\" || cap.Status == dataset.CaptureRecovered {",
+    "new": "if configPath == \"\" {",
+    "source": "run_mut2.py",
+    "definition_sha256": "4e8a9e66ff207a6aa3d616c7ff20313e6db956843ab5f318e431c37f2825aa3c"
+  },
+  {
+    "id": "M17",
+    "title": "M17 等待订阅确认期间的数据帧延长截止",
+    "path": "internal/source/okx/live.go",
+    "old": "\t\tif !subscribed && !p.at.Before(ackDue) {",
+    "new": "\t\tif !subscribed && !p.at.Before(lastFrame.Add(handshake)) {",
+    "source": "run_mut2.py",
+    "definition_sha256": "59c8993e332c0fef396c61f946f37c7c323c0e007e7f938a173ee4f1cb5da6a4"
+  },
+  {
+    "id": "M18",
+    "title": "M18 文本 pong 之外的文本帧不当心跳",
+    "path": "internal/source/okx/live.go",
+    "old": "\t\t\tif subscribed && !waitingPong && !p.at.Before(lastFrame.Add(quietLimit)) {",
+    "new": "\t\t\tif false {",
+    "source": "run_mut2.py",
+    "original_old": "\t\t\t\tif subscribed && !waitingPong && !p.at.Before(lastFrame.Add(quietLimit)) {",
+    "original_new": "\t\t\t\tif false {",
+    "definition_sha256": "db4973f154e4c77e92d6ec857b45e652bfee63b277441a54a0952d344bbeb70c"
+  },
+  {
+    "id": "M26",
+    "title": "M26 首根前不等待 1、2 秒",
+    "path": "internal/source/okx/live.go",
+    "old": "timer := in.Timer(time.Duration(attempt+1) * time.Second)",
+    "new": "timer := in.Timer(0)",
+    "source": "run_mut3.py",
+    "definition_sha256": "b8b41c5b9b2e10cfa8b9e93d8fd41b1f43a01910b0976ff287ab22fe1758bc4c"
+  }
+]

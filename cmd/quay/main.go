@@ -363,7 +363,7 @@ func runBacktest(stdout, stderr io.Writer, args []string) int {
 	signals := fs.String("signals", "", "外部目标仓位 CSV 路径（mode=signals 时必填，mode=strategy 时不得提供）；输入表头为 source,id,market,instrument,event_time_ms,available_at_ms,target_base")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
-			writeCommandUsage(stdout, "backtest", "对数据集或实时录制运行回测，输出逐笔明细、运行记录与离线 HTML 报告。", fs)
+			writeCommandUsage(stdout, "backtest", "对数据集或实时录制运行回测，输出逐笔明细、运行记录与离线 HTML 报告。\n示例:\n  quay backtest --dataset out/golden-data --config testdata/golden/sma-settings.json --out out/sma-run\n  quay backtest --capture out/okx-paper/capture --out out/okx-paper-replay", fs)
 			return 0
 		}
 		fmt.Fprintf(stderr, "quay backtest: %v\n运行 'quay backtest --help' 查看用法。\n", err)
@@ -413,10 +413,10 @@ func runPaper(stdout, stderr io.Writer, args []string) int {
 	config := fs.String("config", "", "settings.json 配置文件路径（必填，只运行 BTC-USDT 的内置策略）")
 	out := fs.String("out", "", "输出目录（必填），独占创建，父目录须先存在；写入 run.json、capture/（bars.csv、raw/、start.json、dataset.json）、账本、report.html 与 summary.json；用 quay backtest --capture <本目录>/capture --out <新目录> 回放")
 	maxBars := fs.Int("max-bars", 0, "收到并处理的确认 K 线数量上限（默认 0 表示不限制，须为 0 或正整数）")
-	ws := fs.String("ws-url", okx.DefaultWSURL, "OKX WebSocket 端点（完整 wss 地址；按所在地区替换，默认通用地址）")
+	ws := fs.String("ws-url", okx.DefaultWSURL, "OKX WebSocket 端点（完整 wss 地址；按所在地区替换，默认通用地址。不要用带 8443 端口的地址，当前版本会在握手后把它当作断线）")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
-			writeCommandUsage(stdout, "paper", "连接 OKX 实时行情进行模拟交易并录制可回放会话。\n用 Ctrl-C 中断时退出 130，已录到的部分仍可回放。", fs)
+			writeCommandUsage(stdout, "paper", "连接 OKX 实时行情进行模拟交易并录制可回放会话。\n用 Ctrl-C 中断时退出 130，已录到的部分仍可回放。\n成功行里的 unconfirmed_skipped 是未收盘 K 线的推送行数（通常远大于 K 线根数），duplicates_ignored 是重复的 K 线行数；都只是记录，丢了多少 K 线看 capture/dataset.json 的 missing_count。", fs)
 			return 0
 		}
 		fmt.Fprintf(stderr, "quay paper: %v\n运行 'quay paper --help' 查看用法。\n", err)

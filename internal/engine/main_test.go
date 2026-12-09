@@ -44,9 +44,9 @@ var reachableEnums = []string{
 
 func TestMain(m *testing.M) {
 	code := m.Run()
-	// 枚举覆盖只在跑全量用例时核对：用 -run 选跑子集或 -skip 跳过用例时，
+	// 枚举覆盖只在跑全量用例时核对：用 -run 选跑子集、-skip 跳过用例或 -list 只列用例时，
 	// 未选中的用例所触达的值自然缺席。
-	for _, name := range []string{"test.run", "test.skip"} {
+	for _, name := range []string{"test.run", "test.skip", "test.list"} {
 		if f := flag.Lookup(name); f != nil && f.Value.String() != "" {
 			os.Exit(code)
 		}

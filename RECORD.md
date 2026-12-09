@@ -4813,3 +4813,231 @@ C2计数措辞订正：duplicates_ignored与unconfirmed_skipped实际schema在ru
 **未提交的改动**：`RECORD.md`（本节与上一节「S7 接手核查与执行前方案」）、`PLAN.md`（S7 行改「进行中」与接手点里新增的一条）。用户只要求记录状态，所以没有提交；需要提交时说一声即可。
 
 **（18:12 补注：已本地提交）**：应用户指示，将上述 `PLAN.md` 与 `RECORD.md` 一并本地提交（未推送）。恢复时工作区应为干净状态，HEAD 为本次记录提交；代码与 `bin/quay` 未改动，仍与 S6 关闭提交 `13ebd4d` 一致。
+
+### S7 恢复：第一轮评审补发安全席与量化席（2026-12-09 09:38；北京时间）
+
+用户 12-09 上午「继续开发」。按上一节「恢复时按这个顺序做」推进；评审收敛之前不动代码。
+
+**接手核对（09:37）**
+
+- HEAD `f9ac9a2`（上一节的记录提交），工作区干净；本地 `main` 领先 `origin/main` 6 个提交，按用户 12-08 的指示不推送。WSL 的 boot ID 仍是 `24d95b77…`；`bin/quay` 是 `c43ef4ee86944adf…`，与 S6 关闭时相同。
+- 另一个会话的 VoyageFeed 容器 `quay-s5-check-market-1`、`quay-s5-check-db-1` 仍在运行，不动。机器空闲（一分钟负载 0.64，可用内存约 15 GiB）。
+- 复算了清单第 16 条的数字：351 项涉及 31 个文件，其中 7 个与 S4-5 冻结快照（`out/s4-resume.WqhTqt/src`）不同，受影响的编号 57 个（原来都是 killed）、其余 294 个，与 12-08 的核对一致。补充一点：`internal/report/view.go` 的「17 项」是把多文件条目 `TS-O1`（`names.go` 与 `view.go`）也算进去的数，只算单文件条目是 16 项；两种数法合计都是 57。
+
+**本步的安排**
+
+- 任务号：S7 执行前评审第一轮的后两席。涉及文件：只写 `RECORD.md` 与 `out/s7-review.NMowzG/` 下的评审文档；仓库其余部分只读。
+- 发之前在 `review/plan-v1.md` 开头补一段指引：第 16 条的订正、开发席指出的阻塞（`tools/mutation/run_docker.sh` 没挂模块缓存）、前三席第一轮原文的位置。第一轮仍要求各席独立判断。
+- 安全席（重发）与量化席（首次发出）并行，并发 2；只读、不连 OKX、不启动容器、不跑重任务。
+- 发出前在 `review/plan-v1.md` 开头补了一段指引（09:39；该文件 sha256 由 `c83b9102…` 变为 `e3c3b56b…`）：第 16 条的订正、开发席指出的阻塞、前三席第一轮原文的位置。
+
+### S7 执行前评审：第一轮收齐与方案 v2（2026-12-09 10:08；北京时间）
+
+**第一轮收齐，五席都是「有条件同意」**。产品席（12-08 17:00:20）、测试席（12-08 17:34:25）、开发席（12-08 17:44:09）的意见已记在前面的两节里；量化席（12-09 10:00:13）与安全席（12-09 10:02:06）的原文在 `out/s7-review.NMowzG/review/round1-quant.md`、`round1-sec.md`。
+
+**量化席的观察**：第 3 条同意（实现把 `notice` 当断线，只是以上游中断收尾并留下可回放的前缀，不损数据）；第 6 条同意挂起（推送约每秒一行，20 秒无帧才发 ping，线上验不到；离线只有 `TestLiveTextHeartbeat` 一例，要写进验收边界）；第 8 条同意只记录；第 16 条主张全部 351 项重跑——按它的统计，其余 294 项里能严格沿用的只有 5 项（286 项所在包的产品文件或检出用例的文件变过，3 项是等价存活）。它指出四处风险：核对脚本见到已有的 `replay-1`、`replay-2` 就读旧退出码、不再回放，副本带着它们核对的就不是最终二进制；实时回放的金额没有独立核对；「报告说明每笔模拟交易…」说的是报告，提案对应成了 CSV 判据；`run_docker.sh` 没挂模块缓存。它的条件：第 16 条改为全部重跑；S7-b 补四项（「输入只有…」的对应表、金额独立重算、报告的成交表对 `fills.csv`、副本去掉旧回放目录与 `SHA256SUMS`）。线上不需要重验。工具收进仓库，Go 探针不放 `tools/`。
+
+**安全席的观察**：第 17 条同意，补两点——`docker kill` 失败须非零退出并停止后续阶段，记内存峰值；第 18 条的两处修补没有安全问题，其余挂起同意；第 25 条必须在宿主机的仓库根查（快照里没有 `out/`），现在查是 13 个包；不写「`.text` 相同」；第 16 条倾向重跑 54 项，沿用的条件由测试席核。`run_docker.sh` 要先修，只读挂载模块缓存安全且必要，照 S6-4d 的写法（模块缓存只读挂到 `/gomod`、`GOMODCACHE=/gomod`、`GOFLAGS` 加 `-mod=readonly`、先过 `--check`）。超时合适（全量 race 预计约 140 秒）。另补三项：证据目录生成 `SHA256SUMS`，关闭前核对并做泄漏扫描；新旧冻结快照的 `diff -r` 入证据；工具只收六个脚本与 README，不收证据。它的条件：先修 `run_docker.sh`；重任务只在硬限额容器里跑；第 17 条与收工具按上述核对。
+
+**主 Agent 的三处核对（只读）**：
+
+1. 核对脚本 `out/_s6-accept-tools/check.py` 第 297–302 行确实只在回放目录不存在时才回放，第 133 行起遇到 `SHA256SUMS` 退出 2。量化席的第一处风险属实。
+2. 量化席点名的四个关卡用例都在仓库里：`internal/source/okx/live_test.go:54`、`internal/dataset/load_test.go:148`、`internal/engine/config_test.go:44` 起、`internal/engine/lookahead_test.go:170`。
+3. 安全席请主会话查候选脚本里本机 `NO_PROXY` 值的命中数，查不了：当前会话没有设置代理环境变量（代理是 `.bashrc` 里 `proxy_on` 手动开启的，S7 不需要联网）。改查代码：`preflight.py` 第 70–71 行只记该变量的长度、不写值，`launch.py` 只记打码后的代理变量；六个候选脚本（`preflight.py`、`launch.py`、`check.py`、`selftest.py`、`pack.py`、验收运行器 `run.py`）里没有 cookie 字样，线上证据目录 `okx-docs/headers.txt` 第 12 行那条已过期的 cookie 值在脚本里出现 0 次。收工具时的泄漏扫描因此改成模式扫描。
+
+**分歧与方案 v2**（`out/s7-review.NMowzG/review/plan-v2.md`，sha256 `9563e96f077b13e6…`）：
+
+| 编号 | 分歧与各方立场 | v2 的修订方案 | 第二轮要确认的席位 |
+| --- | --- | --- | --- |
+| D1 | S4 的 351 项变异怎么处置。测试席主张沿用 294、重跑 54、3 项记不适用；开发席主张最低 57、倾向全部；量化席主张全部；安全席倾向 54、沿用条件由测试席核 | 全部重跑，共 377 项（S4 的 351 项与 S6 的 26 项）：S7 的口径是同一源码，旧结果是在没有 S5、S6 代码的快照上得到的；成本约 4 至 5 小时无人值守。`C10`、`O4`、`O5` 先订正原串与替换串（`utcSecond` 改成多行之后原串失配）再跑；旧结果文件原样保留，新结果写 `all-results-s7.tsv`；先跑 26 项与 57 项，再跑其余 294 项，全部跑完才关闭 S7 | 测试席、开发席、量化席、安全席 |
+| D2 | 第 5 条的写法。开发席：定时器桩里加 `if !initial { close(overflow) }`；测试席：两处 `close(overflow)` 共用一个 `sync.Once` | 采用测试席的写法（桩自己保证只发一次，不依赖用例参数），开发席的写法作备选 | 测试席、开发席 |
+| D3 | 最终二进制与线上二进制的关系怎么表述。开发席与安全席：不能写「`.text` 相同」；产品席与测试席：段级比较、ELF 段比对 | 三条证据：新旧冻结快照的 `diff -r`；逐函数反汇编比较（去掉地址与数值之后指令序列相同，有差异的函数逐个解释）；最终二进制回放线上录制的副本，四个账本逐字节相同。写明最终二进制没有连过线上 | 开发席、产品席、测试席 |
+
+v2 还并入了两席新增的验收内容（S7-b 第 4、5、6 项：读 `report.html` 核对成交表；「输入只有…」的对应表；金额独立重算；副本去掉旧回放目录与 `SHA256SUMS`）、`run_docker.sh` 的改法、证据目录的 `SHA256SUMS` 与泄漏扫描，并列出第一轮各席的条件在 v2 里的落点（v2 第五节）。线上不重新验收，五席一致。
+
+**第二轮的安排**：方案 v2 交全体五席回应，分三批（并发上限 2）：测试席与开发席，产品席与量化席，安全席。原分歧各方分别确认同一项结论、约束条件与验证动作之后才动代码。评审期间只读。
+
+**第二轮批 1 返回：测试席（10:28:36）、开发席（10:40:54），原文在 `review/round2-test.md`、`round2-dev.md`**
+
+两席对 D1、D2、D3 **全部确认**，各自第一轮的条件也都已满足。测试席对 D1 的结论：沿用不多出保障，只省约 4 小时机器时间。两席纠正或补充了方案里的八处，已并入方案 v2.1（`review/plan-v2.1.md`，sha256 `2afe4920559ed950…`；相对 v2 的增量列在它的第七节）：
+
+1. **总数改为 378**（两席都指出）：第 20 条的新变异定稿为 `S7-internalized`，「后续新增」组，文件 `cmd/quay/fetch.go`，原串 `fault.Kind == domain.FaultUsage || !domain.IsFailureReason(fault.Reason)`，替换串 `fault.Kind == domain.FaultUsage`；测试席实测被 `TestFetchFailureMatrix/用例/090` 检出。
+2. **第 12 条命令层新用例的对照组**（测试席）：只能对照「同样显式给 `--config`、没改 `start.json`」的回放——显式 `--config` 时 `config_sha256` 取配置文件的原始字节，默认回放取父目录 `run.json` 的值，两者的 `run.json` 与 `report.html` 不同。它用线上录制副本实测十种变体：显式回放与删改 `start.json` 的三种回放 `diff -r` 都退出 0；改 `dataset.json` 的 `source`、`market`、`instrument`、`base_unit` 都退出 2、归因 `--capture`、不建输出目录。
+3. **`go fmt` 零改动的判据**（测试席）：验收期间 S7-a 的改动还没提交，工作区本来就不干净；改为前后 `git status --short` 的输出与 `git diff` 的指纹相同。
+4. **第 6 项的副本须是整个证据目录**（测试席）：核对脚本还读 `exitcode`、`start.wall`、`paper.stdout`，只拷 `paper/` 会中止。
+5. **D1 的三点补充**：`run_all.py` 全量默认写 `all-results-s4.tsv`，那个文件已存在时它拒绝运行，必须显式 `--out`，中断后 `--resume`；`O5` 的备注里「展开成三行」要删；预期之外的存活先定性，确属等价须经评审才记等价。另记两处预期的变化：`C4`、`QS-Q25` 原来靠 `yOnAxis` 的 panic 检出，第 23 条之后应变成断言检出。
+6. **S6 的 26 项变异定义要入库**（开发席）：它们只在 `out/_s64-review-refs/test/mut/` 的三个脚本里，验收运行器写死了那个路径。v2.1 定为原样收成 `tools/mutation/` 下的一个定义文件，运行器改读仓库里的路径；26 项仍由验收运行器跑，口径与 S6-4d 相同。主 Agent 核对属实：`run.py` 第 125–126 行读的正是那三个文件，`tools/mutation/mutations.py` 里没有 S6 的编号。
+7. **`run_docker.sh` 的三点补充**（开发席）：`GOMODCACHE` 靠 `-e` 传进容器；`GOPROXY`、`GOSUMDB`、`GOFLAGS` 由 `run_all.py` 的 `go_env()` 给每条 go 命令设，不在容器环境里；宿主路径用必填的环境变量，照 `GOCACHE` 查；同目录的 `t36_full_output.sh` 一起改，README 同步。
+8. **第 18 条扩大为四处**（开发席）：金额重算与读 `report.html` 的订单表对 `fills.csv` 并入 `check.py`，不另写脚本，`selftest.py` 各加一份改坏的样本；开发席说这需要产品席同意。
+
+两席的实测：订正后的 `C10`、`O4`、`O5` 两席各自跑了 `--check-edits`（订正前三项失败，订正后 351 项全部恰好一次），三个变异体仍被 `TestRenderIndependentOfLocalTimeZone` 与 `TestASTGuard` 检出、没有 panic；`sync.Once` 写法下原源码 `-count=20` 通过，M6a 20 次都落在「未优先检查溢出」这条断言上。测试席另写了一个整数脚本做金额重算，对线上录制（成交 1 笔买入）与两条黄金链路（2 笔、1 笔）重算，不符 0 处；并用当前二进制重跑两条黄金链路，与 S3 留存产物 `diff -r` 都退出 0。它给出的判据：成交那一根取开盘时刻严格大于 `available_at_ms + latency_ms` 的最早一根，买价向上、卖价向下取到 `price_step_quote`，名义额与手续费向上取 8 位，逐行的持仓市值向下取，另有净值、回撤与摘要七项（出处是 DESIGN 5.2 的表、5.1 第 3 步与第 6 节）。内存峰值的记法由开发席给出：运行器把命令包成 `sh -c`，在退出前把容器的 `/sys/fs/cgroup/memory.peak` 写进证据目录，不需要 `--cgroupns=host`；容器里读不读得到还没实测，S7-b 之前先用一个几秒钟的容器看一眼。
+
+留档：`out/s7-review.NMowzG/test-seat/`（金额重算脚本及其输出、第 12 条的实测、变异订正的补丁与校验输出）、`out/s7-review.NMowzG/dev-seat/round2/`（订正与 `sync.Once` 的实验脚本和日志）。
+
+**第二轮批 2 已发出（10:45）**：产品席与量化席，以 v2.1 为准。之后发安全席的第二轮，以及测试席与开发席对 v2.1 第七节增量的确认。
+
+**第二轮批 2 返回：产品席（10:51:41）、量化席（10:53:31），原文在 `review/round2-prod.md`、`round2-quant.md`**
+
+- **产品席**：D3 确认（三条证据比「段级比较」准）；对 D1、D2 无异议，并说「预期之外的存活须经评审才记等价」这一条很重要；第一轮的条件都已满足；同意第 18 条的金额重算与读报告并入 `check.py`，附四个条件（用整数定点；解析不到订单表或行数对不上判不通过；线上没有卖出成交，相关判据明示「空过」；测试席的独立脚本照跑作交叉核对）。它纠正两处、提醒一处：订单表的两个时刻格是 `utcSecond` 的格式（整秒不带毫秒，否则带三位毫秒），`fills.csv` 里是毫秒整数，逐字比会失败，要解析成毫秒之后再对；预期有差别的产品文件里不该列 `cmd/quay/paper.go`（`paper` 的帮助文字都在 `main.go`）；线上证据的整个目录做副本时会带上那条已过期的 `set-cookie`，做副本时把那个值抹掉。
+- **量化席**：D1 确认，对 D2、D3 无异议；第一轮指出的风险与缺项都已满足。它对照 DESIGN 5.1 第 3 步、5.2 的表、第 6 节与引擎代码核对了金额重算的判据，并用测试席的留档脚本对线上录制、两条黄金链路和六份自测行情重算，都是不符 0 处。它订正两处并补充三点：判据句里「名义额、手续费向上取 8 位」不对，DESIGN 5.2 是名义成交额买入向上、卖出向下，手续费一律向上；留档脚本算了 `orders.csv` 却没有比对（把一份订单文件的 `zero_volume_skips` 从 0 改成 3，仍报 0 处不符），要补上订单的状态、原因、零量跳过；结案表要标明每项出自哪个运行器；「输入只有…」的对应表补一类入口（历史行情的 `confirm` 在 `page.go` 解析，合并时只收已确认的行）；(d) 的时刻格要先换算，与产品席的纠正相同。
+- **主 Agent 的核对（只读）**：三席的纠正都属实。`cmd/quay/paper.go` 没有帮助文字，`paper` 的子命令说明与全部参数（含 `--ws-url`）在 `cmd/quay/main.go` 第 412–425 行；订单表的成交七格在 `internal/report/tables.go` 第 43–44 行，两个时刻格是 `utcSecond(…)` 的字符串；DESIGN 5.2 的表写的是「名义成交额：买入向上、卖出向下取 8 位小数」「手续费：向上取 8 位小数」；`check.py`、`pack.py`、`launch.py` 都不读 `okx-docs`；`recalc.py` 的 sha256 是 `51be2a20…`，与量化席所说一致；`internal/source/okx/page.go` 第 24、153 行解析 `confirm` 列。
+
+**方案 v2.2**（`review/plan-v2.2.md`，sha256 `d95075c946c3348a…`）：并入上面两席的修订，增量列在它的第八节。至此 D1 已由测试、开发、量化三席确认，产品席无异议；D2 由测试、开发两席确认，产品与量化席无异议；D3 由测试、开发、产品三席确认，量化席无异议。
+
+**第三批发出（10:55）**：安全席的第二轮（以 v2.2 为准，重点确认 D1 与它第一轮的条件）；测试席的第三轮（确认第七节与第八节的增量，并在实验区给留档脚本补上对 `orders.csv` 的比对）。之后是开发席与产品席对增量的确认。
+
+**第三批返回：测试席（11:10:32）、安全席（11:12:20），原文在 `review/round3-test.md`、`round2-sec.md`。三处分歧至此由五席确认。**
+
+- **测试席（第三轮，增量确认）**：第七节与第八节都认同。它承认自己第二轮那句金额判据写错了，订正后的判据与 DESIGN 5.1 第 3 步、5.2 的表、第 6 节及引擎代码一致，又补两点：成交的那一根须成交量为正，否则计入 `zero_volume_skips`；峰值从初始现金起算，比例取整时半数远离零。留档脚本已补上订单比对（改后留档为 `test-seat/recalc-v2.py`，sha256 `45b758d2…`；补丁 `recalc-orders.patch`）：比对的列是 `signal_id`、`target_base`、`side`、`qty`、`status`、`reason`、`zero_volume_skips` 与行数行序；15 处改坏全部报不符并退出 1，没改坏的副本 0 处；线上录制、两条黄金链路与自测的正例都不符 0 处。途中发现一个实现上的坑：订单集合若取自 `orders.csv`，少一行时重算也跟着少一行、报不出不符，要取自已接受的信号。线上录制只有 `filled` 与 `expired`／`expired_end` 两种状态、零量跳过全为 0，拒单原因与零量跳过两类判据要明示「空过」；它用真实二进制合成了零量跳过、`below_min_order`、`price_zero`、`notional_zero` 四份样本，脚本重算都一致。它提两处修订：D1 里「一次跑完」与「先 26 项与 57 项，再 295 项」并存是矛盾的，`run_all.py` 按定义顺序跑，删掉顺序那句；「`go fmt` 零改动」的判据里 `git diff` 不含未跟踪的 `.go` 文件，要补一句对冻结清单逐文件核对。它还补了用例名：历史行情 `confirm` 的解析是 `TestParsePageOK`，合并是 `TestMergeCounts` 与 `TestMergeConflict`。
+- **安全席（第二轮）**：D1 确认（timeout、error、resource 不算检出，按预期之外先定性）；D2、D3 无异议；第一轮的六项条件都已满足（它核对 `run_all.py` 只有一处起子进程且带 `go_env()`，开发席的三点补充成立）。它指出四处实现上的问题：验收运行器以所在目录为证据目录、`run_all.py` 的工作目录与日志默认在脚本目录下，而 `tools/` 在冻结范围之内，两套工具要从 `out/` 下的副本运行，结果表与 identity 文件收尾再拷回；「先 57 项再 295 项」进同一张表会被拒（续跑身份含所选编号），改成一次全量；S6 的三个定义脚本共 30 条元组、同编号后者覆盖、有效 26 条，入库时只收元组并仍用语法树读，入库后与 S6-4d 的 `mutation-definitions.json` 逐字段核对后才跑，`definition_sha256` 含来源名、会变；峰值文件的路径用 `$0` 传给 `sh -c`，取不到记空值。它认可的做法：`check.py` 的 (c)(d) 没有新的安全问题；线上证据的副本放 `out/s7-golden.XXXXXX/accept-copy/`，`cp -a` 后删 `SHA256SUMS` 与旧回放的八个条目、抹值，按值查副本 0 次，原件与 tar 指纹不变，提交前查暂存区里没有 `out/`；泄漏扫描补三点（cookie 按值查应为 0，回环地址与抹掉的 cookie 名的命中按类处置，`NO_PROXY` 按值查不了、写进验收边界）；两套运行器的限额与超时都合适（26 项口径不变，最慢 66 秒、上限 420 秒；S4 每项 180 秒，未变异基线约 40 秒）。
+- **主 Agent 的核对（只读）**：测试席给的三个用例名都存在（`internal/source/okx/history_test.go:274`、`internal/dataset/merge_test.go:117`、`:156`）；`page.go` 第 151 行置 `Confirmed`，`live.go` 第 331 行忽略未确认的行；S6 的三个定义脚本用语法树数出 30 条元组、26 个不同的编号，重复出现的是 M4、M12、M16；`run_all.py` 的 `--work`、`--logs`、`--out` 默认都在脚本目录下，定义的指纹也从脚本目录读。
+
+**方案 v2.3**（`review/plan-v2.3.md`，sha256 `c352161552bf96ac…`）：并入两席的修订，增量列在它的第九节。确认情况：D1 由测试、开发、量化、安全四席确认，产品席无异议；D2 由测试、开发两席确认，产品、量化、安全三席无异议；D3 由测试、开发、产品三席确认，量化、安全两席无异议。测试席已确认第七、八节的增量。
+
+**第四批发出（11:14）**：开发席与产品席对第七至九节增量的确认（产品席重点是入库的 `check.py` (c) 的比对范围含订单这一部分）。两席返回且没有新的实质问题之后，共识成立，开始 S7-a。
+
+**第四批返回：产品席（11:22:08）、开发席（11:31:18），原文在 `review/round3-prod.md`、`round3-dev.md`。五席对增量的确认都已收齐，没有不认同的。**
+
+- **产品席**：第八节的第 1、2、6 条如实；同意 (c) 的比对范围含订单（量化席的改坏实验说明漏比是真缺口），并要求订单的期末状态按清单的终止原因推，不写死 `expired_end`。第九节：第 4 条方向同意，但有一处与事实不符——四份合成样本当时只在测试席的实验区，评审目录里没有，重启会清空；它建议让 `selftest.py` 自己用真实二进制生成，或把输入与生成办法随脚本入库。第 7 条没有问题，建议证据索引写明 `accept-copy` 是什么。另有两处小的：两套工具改为从副本运行，README 要写上「先复制到证据目录再运行」；第 18 行里「成交七格就是各字段的 `String()`」的旧句要就地改掉；「四个条件」下实列五项。
+- **开发席**：第七节的八条如实；D1 一次全量没问题。第 17 行的四点：从 `out/` 的副本运行、结果拷回没有问题，`run_all.py` 直接产出的表列数比合并表少，续跑身份在 `<结果表>.checkpoint/identity.json`，`merge_results.py` 是 S4-5 专用的，不必经它；S6 的定义入库用更省的做法——直接原样入库证据里的 `mutation-definitions.json`、运行器改读 JSON，内容与指纹都不变（合并 30 条元组的话 `source` 与 `definition_sha256` 都会变，逐字段核对反而要排除这两个字段），`M12` 其实出现三次；定义文件在冻结范围内，运行器应从快照读；v2.3 里内存峰值那行命令多留了一个占位参数（路径占了 `$0` 之后，原命令被挤到 `"$@"` 的第二位），它实测退出 127，去掉占位即可，并且非超时的阶段取不到峰值应判失败。第 18 行：订单集合取 `signals.csv` 里 `result=accepted` 的行可行；比对 `orders.csv`、时刻先解析成毫秒都没问题；(d) 要加一个例外，零订单时模板不输出订单表，「无表且 `orders.csv` 零行」记空过。新问题一处：`TestFetchFailureMatrix` 带 `-run` 只跑 `用例/090` 时，未变异的源码也失败（末尾要比整份 `failures.txt`），第 20 条的检出证据必须来自整条用例的运行；它实测整条运行时未变异通过、变异体在 `fetch_k03_test.go:797` 被检出。
+- **主 Agent 的核对与处理（只读）**：`M12` 在三个脚本里各出现一次，共三次；`mutation-definitions.json` 是 26 条的列表，每条含 `id`、`title`、`path`、`old`、`new`、`source`、`definition_sha256`。四份合成样本已从测试席的实验区复制到 `out/s7-review.NMowzG/test-seat/synth/`（284 KiB，粗查没有 cookie、代理、口令、令牌字样）；逐份核对，测试席中途有两次生成失败（`dataset.json` 不存在、dense 数据集缺根），修正数据集之后四份都成功，各自的订单结果分别是零量跳过 1、`rejected/below_min_order`、卖出 `rejected/price_zero`、卖出 `rejected/notional_zero`，它说的「脚本重算都一致」属实。开发席的实验脚本留档在 `dev-seat/round3/`。
+
+**方案 v2.4**（`review/plan-v2.4.md`，sha256 `beefa9485ef347f8…`）：并入两席的修订，增量列在它的第十节。第一次生成时一条匹配串写错（把原文「旧的 … 与 identity 文件原样保留，新结果写 …」记成了另一句），脚本在写文件之前退出；改正后重新生成。
+
+**余下两点实现细节的确认（11:36 发出，并发 2）**：请安全席确认 S6 定义入库改为「直接原样入库 `mutation-definitions.json`、运行器改读 JSON」；请产品席确认 (d) 的例外（零订单时报告没有订单表，`orders.csv` 也零行则记「空过」并明示，其余情形仍判不通过）。两席确认后共识成立，开始 S7-a。
+
+**第四轮返回：安全席（11:42:23）、产品席（11:44:41），原文在 `review/round4-sec.md`、`round4-prod.md`。两点都确认，共识成立。**
+
+- **安全席**：JSON 是纯数据，没有转写风险，逐条 `definition_sha256` 不变（它重算 26 条全部相符）。附三点实施要求：文件级指纹目前没有记录，入库时把证据里那份与入库那份的 sha256 记进 RECORD（证据里那份现算为 `73cec37d…`）；运行器读入后核对条数是 26、逐条重算指纹相符，否则退出；M12、M18 另带 `original_old`、`original_new`。其余增量没有安全问题（读快照里的定义文件有清单核对保护；去掉占位后 `$0` 是路径、`$@` 是原命令；取不到峰值判失败是保守做法，几秒钟的试跑不能省；第 20 条 `run_all.py` 整包跑，自然满足）。一条可选加固：运行器所在目录在 `tools/` 之下就拒绝运行。
+- **产品席**：确认并收紧一步——它核过自测 `zero-signal` 的三份报告都只有摘要、数据质量两张表，`orders.csv` 零行，模板在没有行时输出固定的一句「本次运行没有进入待执行席位的信号。」。只有「CSV 零行，且报告『订单』标题下是这句提示」才记空过；找不到表又没有这句，仍按解析不到判不通过，这样不会把解析失败当成零订单。其余增量没有问题。两点小提醒：四份样本「由 `selftest.py` 自己生成」或「随脚本入库」定成一种，它倾向自己生成；README 的「S7 最终结论」要指向 `run_all.py` 直接产出的新表与它旁边的 identity 文件。
+- **主 Agent 的核对（只读）**：`mutation-definitions.json` 的文件指纹是 `73cec37d6a5c3258…`；按运行器的算法（去掉 `definition_sha256` 字段后 `json.dumps(sort_keys=True)` 的 sha256）重算，26 条全部相符；带 `original_old`、`original_new` 的编号正是 M12、M18。`internal/report/tables.go` 里订单表的 `ID` 是 `orders`、标题是「订单」、`Empty` 正是产品席说的那句。
+
+### S7 执行前评审达成共识（2026-12-09 11:47；北京时间）
+
+**轮次**：第一轮五席（12-08 17:00 至 12-09 10:02）；第二轮五席（10:28 至 11:12）；第三轮是对方案增量的确认（测试席 11:10、产品席 11:22、开发席 11:31）；第四轮是两点实现细节的确认（安全席 11:42、产品席 11:44）。没有未收敛的分歧，没有召集增补席位。**参与者**：开发、产品（常驻）、测试（S2–S7 必席）、量化、安全，五席都参加了各轮，没有缺席。
+
+**分歧与共识结论**
+
+| 编号 | 分歧 | 结论（约束条件与验证动作） | 确认的席位 |
+| --- | --- | --- | --- |
+| D1 | S4 的 351 项变异在最终源码上怎么处置：沿用 294 项并重跑 54 项，还是全部重跑 | **全部重跑，共 378 项**（S4 的 351 项、S6 的 26 项、新增的 `S7-internalized`），结案只认这一套结果。`C10`、`O4`、`O5` 先订正定义再跑；`run_all.py` 显式 `--out`、一次全量、按定义顺序；结案表标明每项出自哪个运行器；预期之外的存活先定性，确属等价须经评审才记等价，timeout、error、resource 都不算检出 | 测试、开发、量化、安全四席确认，产品席无异议 |
+| D2 | 第 5 条 `TestLiveQueueOverflow` 的桩：定时器桩里加条件，还是两处关闭共用 `sync.Once` | **共用 `sync.Once`**。验证：原源码 `-count=20` 通过；S7-b 重跑里 M6a 由「崩溃」变为「断言检出」 | 测试、开发两席确认，产品、量化、安全三席无异议 |
+| D3 | 最终二进制与线上验收二进制的关系怎么表述：段级比较，还是逐函数反汇编 | **三条证据**：新旧冻结快照的 `diff -r`；逐函数反汇编比较（去掉地址与数值之后指令序列相同，有差异的函数逐个解释）；最终二进制回放线上录制的副本，四个账本逐字节相同。不写「`.text` 相同」；写明最终二进制没有连过线上 | 测试、开发、产品三席确认，量化、安全两席无异议 |
+
+**其它共识**（全文见方案 v2.4）：范围是清单第 1、2、3、4、5、8、9、12、15／24／25／26、16、17、18、20、21／23、31(b) 条；第 19、22、31(a)(c) 条不做、挂起为措辞项；第 6、7、10、11、13、14、27–30、32 条挂起并写明去向。原则：S7 不做会改变录制、回放或引擎行为的改动；验收中发现的缺陷不挂起，回到所属步骤处理。线上不重新验收。重任务只在硬限额容器里跑。证据目录生成 `SHA256SUMS` 并做泄漏扫描。
+
+**方案定稿**：`out/s7-review.NMowzG/review/plan-v2.4.md`。正文（第一至十节）与各席确认的版本相同（那一版的 sha256 是 `beefa948…`）；末尾追加第十一节（两点确认的结果）之后的指纹是 `5c5aad2eed043d8d…`。各席原文在同目录的 `round1-*.md`、`round2-*.md`、`round3-test.md`、`round3-prod.md`、`round3-dev.md`、`round4-sec.md`、`round4-prod.md`；各席的实验产物留档在 `test-seat/`、`dev-seat/`。
+
+**S7-a 的实施清单与对应的评审、验证**
+
+| 序 | 改动 | 依据 | 验证 |
+| --- | --- | --- | --- |
+| a1 | `cmd/quay/capture.go` 第 58 行的注释 | 清单第 1 条 | `gofmt -l`、`go vet`；重建二进制后与 `c43ef4ee…` 逐函数反汇编比较 |
+| a2 | `cmd/quay/main.go` 的帮助文字三处：`--ws-url` 加一句；`paper` 的说明解释两个计数；`backtest` 的说明加两行示例 | 第 3、4、31(b) 条，产品席的措辞 | `gofmt -l`、`go vet`；用 `-paper-update` 重写黄金文案；帮助输出新旧对比 |
+| a3 | DESIGN：7.3 补三处、第 6 节补成功行与进度行与收尾、第 10 节加「已知限制」 | 第 2、3、4 条与挂起项的去向 | 通读；与帮助文字对照 |
+| a4 | `internal/source/okx/live_gap_test.go`：`TestLiveQueueOverflow` 的两处关闭共用 `sync.Once` | D2 | `-run TestLiveQueueOverflow -count=20` |
+| a5 | `internal/engine/main_test.go`：`TestMain` 的豁免加 `test.list` | 第 9 条 | `go test -list .` 退出 0；全量测试仍核对枚举覆盖 |
+| a6 | 新用例：数据集层「清单身份被改即报错」；命令层「有清单、显式 `--config`」；改 `paper_gap_test.go` 第 583 行的注释 | 第 12 条 | 定向用例 |
+| a7 | `tools/mutation/mutations.py`：订正 `C10`、`O4`、`O5`（含 O5 的备注）；新增 `S7-internalized` | D1、第 20 条 | `--check-edits` 全过；`--check` |
+| a8 | `internal/source/okx/client_test.go` 的 `wantFault`；`internal/report/review_test.go` 的 `yOnAxis` | 第 21、23 条 | 定向用例；S7-b 重跑里 `C4`、`QS-Q25` 变为断言检出 |
+| a9 | 验收运行器改出 S7 版（记外层超时与内存峰值、`docker kill` 的失败处理、读 JSON 定义并从快照读）；`run_docker.sh` 与 `t36_full_output.sh` 挂模块缓存；六个脚本与 README 收进 `tools/acceptance/`；S6 的定义 JSON 入库 `tools/mutation/` | 第 17 条，方案第三节与第 17 行 | `run_docker.sh --check` 改前失败、改后通过；几秒钟的容器试跑确认读得到 `memory.peak` |
+| a10 | `check.py` 四处修补；`selftest.py` 加改坏的样本，四份合成样本由它自己用真实二进制生成 | 第 18 条 | 自测：正例通过，改坏的样本报不符 |
+| a11 | `tools/mutation/README.md` 加「S7 最终结论」与新的用法；`tools/acceptance/README.md` | 第 17 条 | 通读；泄漏扫描 |
+
+S7-b 的验收内容是方案 v2.4 第四节的九项。以下开始实施 S7-a；每一项做完在这里追记实际改动、命令与退出码。
+
+### S7-a 实施（2026-12-09 11:48 起；北京时间）
+
+证据目录 `out/s7-a.Np2E0b/`。
+
+**a1：清单第 1 条（11:48）**。改 `cmd/quay/capture.go` 第 58 行的注释，行数不变：「不给 --config 才取原录制的配置；显式给出属于另一次实验，身份仍由录制目录把关——有清单时是 dataset.json 的身份，无清单的前缀恢复才是 start.json。」。`gofmt -l` 无输出；`go build -o bin/quay ./cmd/quay` 退出 0，二进制由 `c43ef4ee86944adf…` 变为 `76a3b3a3fcd92fb…`；`quay version` 输出 `quay v0.1.0 schema=1`。
+
+**一次失误与补救（11:48）**。这次重建覆盖了 `bin/quay`，而 S6 关闭时线上验收用的那个二进制（`c43ef4ee…`）没有留档副本，`out/` 里只有容器内构建的 `f2c2de74…`。补救：在同一目录下用 HEAD 的源码重建到证据目录（临时还原 `capture.go`，构建后立即恢复新注释），得到 `out/s7-a.Np2E0b/ref-c43ef4ee/quay`，指纹正是 `c43ef4ee86944adfb61481b433d62d7e70b77e8424d1063876f6eb84cf89ac07`，也说明宿主机的构建可复现。此后每次重建之前都把当时的 `bin/quay` 复制到 `out/s7-a.Np2E0b/bin-history/`。D3 的逐函数反汇编比较用这份参考副本。
+
+**逐函数反汇编比较脚本（D3 的第二条证据；12:19 定稿）**。`out/s7-a.Np2E0b/host/fncompare.py`，sha256 `dd819554…`。第一版用 `go tool objdump`，自检时发现它解不了标准库的 AVX 指令（把字节逐个列成「?」），`sha256.blockAVX2.abi0` 在任何布局平移下都会被报成有差异；逐字节核对后确认那个函数里不同的 15 个字节全是地址位移，于是改为以 GNU objdump 2.42 为反汇编器，第一版留档为 `fncompare-gotool-objdump.py.txt`。定稿的做法：按函数名配对，剔除对齐填充，跳转与调用的目标只留符号名；两个口径——`all` 是共识口径（去掉地址与所有数值），`imm` 是加强口径（保留立即数与栈位移，只抹掉与地址有关的数值）。
+
+- 自检：五对已知有差异的 S6-4 二进制（同一轮容器验收里构建的原版对 M11、K1、M4、M26、M12），每对恰好只有 1 个函数有差异，正是变异所在的函数（`apply`、`consume`、`consume`、`StreamLive`、`connect`），其余 9763 个相同。
+- a1 前后（`c43ef4ee…` 对 `76a3b3a3…`）：9764 个函数两种口径全部相同——只改注释且行数不变时只差构建标识，与清单第 1 条的预期一致。
+- a2 前后（`c43ef4ee…` 对 `02330380…`，只改了帮助文字）：`all` 口径 9764 个全部相同；`imm` 口径恰好 2 个不同——`main.runBacktest`（第 137 条，长度立即数 `0x63` 变 `0x11d`）与 `main.runPaper`（第 85 条，`0x58` 变 `0xac`），正是两处说明文字的长度；其余 9762 个函数连立即数都相同。
+
+**a2：第 3、4、31(b) 条（12:18）**。`cmd/quay/main.go` 改三处帮助文字，措辞取产品席第一轮给的：`--ws-url` 的说明末尾加「不要用带 8443 端口的地址，当前版本会在握手后把它当作断线」；`paper` 的说明加一行「成功行里的 unconfirmed_skipped 是未收盘 K 线的推送行数（通常远大于 K 线根数），duplicates_ignored 是重复的 K 线行数；都只是记录，丢了多少 K 线看 capture/dataset.json 的 missing_count。」；`backtest` 的说明加「示例:」与两行示例（取顶层帮助已有的两条 backtest 示例）。`gofmt -l cmd internal` 无输出，`go vet ./cmd/quay` 退出 0，重建后 `bin/quay` 是 `023303809efcd76b…`。
+
+- 帮助输出新旧对比：改之前先采集八个入口的输出（`help-baseline/before-*`），改后再采一次（`after-*`）。`backtest --help` 多三行，`paper --help` 多一行说明、`--ws-url` 的说明追加一句；顶层帮助、无参数、`sample`、`validate`、`fetch`、`version` 六个入口逐字节相同（其中无参数与 `version --help` 的 stderr 原本就有用法提示，前后相同）。
+- 黄金文案 `testdata/paper/help.txt` 用 `go test ./cmd/quay -run 'TestPaperHelp$' -paper-update -count=1` 重写（退出 0；改前的版本留档为 `help-baseline/paper-help.txt.before`）；不带 `-paper-update` 再跑一次退出 0；黄金文案与 `bin/quay paper --help` 逐字节相同。
+
+**a3：第 2、3、4 条与挂起项的去向（12:20–12:28，只改 `DESIGN.md`）**。写之前逐项对照了代码与线上样本：`paper` 的成功行在 `cmd/quay/paper.go:149`，进度行在 `:165`，收尾行在 `:292–307`；清单字段名在 `internal/dataset/capture.go:56–57`（`capture_status`、`stop_reason`）；回放成功行在 `cmd/quay/capture.go:96–100`；线上录制的 `capture/dataset.json` 里确有 `missing_count`、`duplicates_ignored`、`unconfirmed_skipped`。
+
+- 第 6 节：开头一段补一句成功行的形式（stdout 只有一行，以 `ok out=… mode=… bars=… signals=… fills=… final_equity=…` 开头，进度与诊断写 stderr）；枚举表在 `capture_status` 之后加一行「录制的 `stop_reason`」（`completed` 时只有 `max_bars_reached`；`interrupted` 时五个取值；回放的成功行里显示为 `capture_stop`，前缀恢复没有这个字段），依据是 `validCaptureStop`（`internal/dataset/capture.go:66–77`）。
+- 7.3 节补四处：(1) `--ws-url` 那句之后加「不要用带 8443 端口的地址」及原因，指向第 10 节；(2) 终端输出一段——「已订阅」与每根一行进度、成功行的后三个字段（解释 `unconfirmed_skipped` 与 `duplicates_ignored`，丢了多少根看 `missing_count`）、失败或中断时 stderr 的错误行与收尾行；(3) 回放一段补 `config_sha256` 的两种取法与「显式给 `--config` 的回放与默认回放的 `run.json`、`report.html` 会不同」，以及回放成功行的 `capture_status=`、`capture_stop=`。
+- 第 10 节加「已知限制」小节，九行，每行写现象、影响、规避：`notice` 一律当断线（第 3 条）；文本心跳没有线上证据、`unconfirmed_skipped` 不带时间戳（第 6 条）；stderr 堵塞的风险（第 10 条）；SIGTERM 不做收尾、`raw/` 没有总量上限（第 14 条里用户看得到的两项）；`Finish` 失败时 `failure.json` 的两个字段（第 13 条）；成功路径不记尝试次数（第 11 条）；`fetch --base-url` 的两处报错（第 19 条）；`--capture` 指到录制输出目录时报错不提示子目录（第 14 条，12:26 实测：`quay backtest --capture out/s6-accept.X2PVKj/paper --out …` 报「start.json: 文件不存在」，退出 2，不建输出目录）。第 7 条（整体入口的溢出路径）是验收边界而不是用户看得到的限制，留在本记录的挂起清单；第 14 条的其余几项也留在挂起清单。
+- 核对：三张新改的表格列数与各自的表一致；帮助文字与 7.3 节的终端输出一段对照一致。
+
+**a4、a5、a6、a8：只改测试（12:21–12:37）**。`gofmt -l cmd internal` 无输出，`go vet` 对涉及的四个包都退出 0。
+
+- a4（D2）：`internal/source/okx/live_gap_test.go` 的 `TestLiveQueueOverflow`，两处发溢出信号共用一个 `sync.Once`（`signalOverflow`），写法与开发席第二轮实验的补丁相同。`go test ./internal/source/okx -run 'TestLiveQueueOverflow' -count=20` 退出 0。
+- a5（第 9 条）：`internal/engine/main_test.go` 的 `TestMain` 把 `test.list` 加进豁免。只列用例：改之前退出 1（临时换回 HEAD 的版本实测，输出留档 `out/s7-a.Np2E0b/engine-list-before.txt`），改之后退出 0、列出 57 个用例、stderr 为空（`engine-list.txt`）。全量测试仍核对枚举覆盖。
+- a6（第 12 条）：数据集层新增 `TestCaptureManifestIdentity`（`internal/dataset/capture_test.go`）：录完一份带清单的录制，把清单的 `source`、`market`、`instrument`、`base_unit`、`quote_unit`、`time_mode`、`gap_policy` 逐个改成别的合法值，每一处都报「实时数据集身份无效」，还原后能读回。命令层新增 `TestPaperGapReplayManifestIdentity`（`cmd/quay/paper_gap_test.go`）：有清单、显式给 `--config` 时，改 `dataset.json` 的 `source`、`market`、`instrument`、`base_unit` 各退出 2、归因 `--capture`、不建输出目录；删掉或改写 `start.json` 时退出 0，七个文件与「同样显式给 `--config`、没改 `start.json`」的对照组逐字节相同。`TestPaperGapReplayPrefixContracts` 里那条「这里没有用例」的注释改为指向新用例。
+- 变异自检（12:35–12:37，确认新用例的断言能检出问题）：临时把 `LoadCapture` 的身份核对改成恒不成立。前两次变异体写得不对——第一次 `false ||` 与原条件等价，用例照样通过；第二次 `if false {` 让 `want` 未使用、编译失败——都如实记在这里；第三次用 `if false && want.Source != "" {`：数据集层 7 个子用例全部失败（5 个 `err=nil`；`source` 与 `time_mode` 被别的校验拦下，但报错不同），命令层 `market`、`instrument`、`base_unit` 三个子用例失败（退出 0），`source` 仍被别的校验拦下而退出 2。恢复后 `internal/dataset/capture.go` 没有改动，两个用例通过。
+- a8（第 21、23 条）：`wantFault` 在 `res == nil` 时不再解引用；`yOnAxis` 在上下界相等时 `t.Fatalf`。`go test ./internal/source/okx -count=1` 退出 0（9.1 秒），`go test ./internal/report -count=1` 退出 0（9.4 秒）。
+
+**a7：D1 的订正与第 20 条（12:39–12:43）**。`tools/mutation/mutations.py`：订正 `C10`、`O4`、`O5` 的原串与替换串（原串改为函数签名加 `t := time.UnixMilli(ms).UTC()` 一行，带上签名才唯一），备注里写明「S7 订正」，`O5` 的备注里「展开成三行」一句已删；文件头的说明补一句；新增 `S7-internalized`（「后续新增」组，提出方测试席，`cmd/quay/fetch.go`，去掉 `!domain.IsFailureReason(fault.Reason)` 这一半判定）。定义由 351 条变为 352 条，编号唯一。
+
+- 原串校验：用 HEAD 的定义跑 `run_all.py --src . --check-edits` 退出 1，351 项里失败 3 项（`C10`、`O4`、`O5` 的原串出现 0 次，留档 `out/s7-a.Np2E0b/mut-before/` 与 `check-edits-before.txt`）；用订正后的定义跑，退出 0，「共 352 个，失败 0 个」（`check-edits-after.txt`）。
+- 定向验证（`out/s7-a.Np2E0b/host/mut-check.py`，12:42，共 15.6 秒）：四个变异体各在一份带 `go.mod` 的源码副本上施加，`gofmt -l` 无输出、`go vet` 退出 0、未变异的基线通过，变异体都被检出且没有 panic——`C10` 由 `TestRenderIndependentOfLocalTimeZone` 检出（`html_test.go:364`），`O4` 由 `TestASTGuard` 检出（`ast_test.go:60`），`O5` 由两者检出，`S7-internalized` 由整条 `TestFetchFailureMatrix` 检出（`fetch_k03_test.go:797`：清单外的原因码 `mystery_code` 原样返回，退出码 3 而不是 4）。副本放在证据目录的 `mut-check/` 下，各带 `go.mod`，仓库根的 `go list ./...` 仍是 13 个包。
+
+**a9：第 17 条与方案第三节（12:45–13:47）**。先修启动器，再改验收运行器，最后入库。
+
+- 启动器修补（`tools/mutation/run_docker.sh`）：`GOMODCACHE` 必填（绝对路径、目录存在），宿主的模块缓存只读挂到容器的 `/gomod` 并设 `GOMODCACHE=/gomod`；启动记录加 `modcache`（宿主路径、容器内路径、只读）；头部注释与用法写明先复制到证据目录再运行。`t36_full_output.sh` 同样检查并挂载模块缓存，容器内 `GOFLAGS` 加 `-mod=readonly`；`run_all.py` 的 `go_env()` 同加 `-mod=readonly`。
+- 改前改后的实测（证据 `out/s7-a.Np2E0b/check-before/`、`check-after/`，各留启动器、运行器与定义的副本和源码快照 `src/`）：改之前 `sh run_docker.sh --src … --check --only C10` 汇总为 `invalid 1`，原因是 `go build 退出 1`、`internal/source/okx/live.go:14:2: module lookup disabled by GOPROXY=off`（`check-before/run.log`）；改之后同一命令汇总为 `ok 1`，单项 2.52 秒（`check-after/check-C10.log`）。两份启动器的差异逐行看过，只有上面这几处。
+- 验收运行器 S7 版（`tools/acceptance/run.py`，303 行，sha256 `d362ae7d2826685490aa949fe27f487078f81773ca9bf33766ed284a055dc714`），由 `out/s64-final.ni1M5I/run.py` 改出。`limited()` 把命令包一层 `sh -c`：命令结束后把容器的 `memory.peak` 写进证据目录，再以原退出码退出；超时后 `docker kill` 与结束客户端各自用 try 包住，出错记进 `kill_error`；读容器状态、`docker rm -f`、写 `result.json` 放进 `finally`。`result.json` 新增 `outer_timeout`、`memory_peak_bytes`、`peak_missing`、`kill_error`、`container_removed`。`definitions()` 改从冻结快照里的 `tools/mutation/mutations-s6.json` 读入，核对条数是 26、逐条重算指纹。加 `guard()`：位置不对、在 `tools/acceptance` 下运行、证据目录是仓库根、可用内存不足 3 GiB，都直接退出。
+- **订正：方案 v2.4 第四节第 1 项写「容器七阶段」，S7 版运行器实际是六个阶段**：`build`、`format`、`vet`、`tests`、`race`（全部包 `-race -count=1`，内层 1200 秒、外层 1500 秒）、`modules`。七阶段是 S6 版的划分（竞态分三遍与其余包两段）；方案该项列出的命令本来就是这六条，只是沿用了「七阶段」的说法。README 与此处按六个阶段写。
+- 试跑（`out/s7-trial.iJf46Y/`，12:54，`trial.py`）：`trial-ok` 跑 `go version`，退出 0、0.704 秒、内存峰值 5296128 字节；`trial-timeout` 跑 `sleep 30`、外层超时设成 3 秒，`timed_out=true`、退出码 -9、峰值空、`peak_missing=false`（因超时被杀的阶段可以没有峰值，不算失败）、`kill_error` 空。两个容器的限额读回都是内存 2147483648、swap 2147483648、任务 128、网络 none，都已删除。
+- 试跑中出的错：(1) `sh -c` 的脚本串里多写了一对引号（把 shell 的写法抄进了 Python 字符串），容器立刻退出 2；Edit 工具又因新旧串写成一样而失败，改用 python 精确替换后通过。第一次试跑的脚本留档在 `first-attempt/`。(2) 试跑目录先放在 `out/s7-a.Np2E0b/runner-trial/`，多了一层，运行器按「上两级是仓库根」找到的不是仓库根；挪到 `out/s7-trial.iJf46Y/`。
+- S6 的 26 项定义入库：`tools/mutation/mutations-s6.json`（13:47），由 `out/s64-final.ni1M5I/mutation-definitions.json` 原样复制，两份的 sha256 都是 `73cec37d6a5c3258fdf968abfb52f81fc7468053ec18b4ee0658a8ba83636a08`；26 条，M12、M18 另带 `original_old`、`original_new`。
+- 六个脚本收进 `tools/acceptance/`：`preflight.py`、`launch.py`、`pack.py` 由 `out/_s6-accept-tools/` 原样复制，sha256 与原件相同（`8f7f0aa347069f17…`、`aab1e90f8ec6f8a4…`、`f126db11bbdb36f0f…`）；`run.py` 是 S7 版；`check.py`、`selftest.py` 在 a10 修订。
+
+**a10：第 18 条（15:00–15:48）**。`tools/acceptance/check.py`（943 行，sha256 `68f4bffa77debd1fd4112b2cdbde00c3f4dbf6f8738ba40bf19c54c0fd4e4e60`）与 `tools/acceptance/selftest.py`（649 行，sha256 `56973f6eed3bf7a22d14270cb6610c8d5645eb80440f28f1dc00c3fd187f64d4`）。证据在 `out/s7-a.Np2E0b/a10-run/`。
+
+四处修补：
+
+- (a) 空过明示。条目多一类「空过」：`hard()` 多一个参数 `checked`（这条判据实际核对的实例个数），为 0 且判据成立时记空过。逐笔、逐张、逐单的判据都带上了个数：成交时序、买卖交替、拒单、订单的状态与原因、到期订单的位置、信号的可用时刻、`raw/` 的行比对等。末行写成「硬判据 N 条（其中空过 K 条），失败 M 条」。
+- (b) 成交时序那条判据改名为「modeled_fill_time_ms 是『开盘时刻减去 latency_ms』严格大于信号 available_at_ms 的最早一根」。
+- (c) 金额重算并入。移植测试席的 `recalc-v2.py`（`out/s7-review.NMowzG/test-seat/`，sha256 `45b758d2…`）：只用整数，账本的金额是 8 位定点；比较的是账本的原文字符串，不是解析后的数值。比对 `fills.csv` 十列、`orders.csv` 七列（含状态、原因、`zero_volume_skips`）、`equity.csv` 逐行七列，以及摘要的七个字段（期末现金、持仓、净值、手续费合计、收益率、最大回撤、成交笔数）。订单的集合与目标取自 `signals.csv` 里 `result=accepted` 的行；期末待执行订单的终态按摘要的 `status` 推（正常结束 `expired/expired_end`，中断 `cancelled/session_interrupted`）。另加两条：四个账本的表头、摘要的 `signals_count` 等于 `signals.csv` 的行数。重算走过的十二个类别各记一行：买入成交、卖出成交、六种拒单原因、零量跳过、期末未成交、回撤大于 0 的行、持仓不为 0 的行；有实例的是硬判据，没有的记空过。移植前逐个对过引擎的算术：`internal/domain/fixedarith.go` 的 `ratioStep`、`mulRounded`、`mulRatio`、`RatioRound`，`internal/engine/engine.go` 的 `attempt` 与 `offer`。
+- (d) 报告的订单表。用 `html.parser` 取「订单」标题下的 `<table id="orders">`（标题、表头、数据行），与 `orders.csv`、`fills.csv` 逐格比较；释义表按 DESIGN 的枚举表另抄一份（买入与卖出、四种终态、九种原因），不从报告里取；两个时刻格解析成毫秒再比，格式必须是整秒不带毫秒或三位毫秒；`paper/` 与 `replay-1/` 两份报告各对自己的账本。`orders.csv` 零行时，只有报告里是固定的一句「本次运行没有进入待执行席位的信号。」才记空过；找不到表又没有这句、零行却有表、行数或内容对不上，都判不通过。
+- 顺带两处：回放目录是本次生成时，记一行所用二进制的路径与指纹（记录类，不影响结论）；回放启动不了（二进制不存在）按「没有跑完」收尾。
+
+实测：
+
+- 线上录制的副本（`a10-run/check-live-copy/`，只复制核对要用的十个条目，不带 `okx-docs/`；副本里含那条已过期 cookie 值的文件数是 0）：删掉旧回放，用当前的 `bin/quay`（`02330380…`）重新回放。`check.py` 退出 0，**硬判据 90 条（其中空过 9 条），失败 0 条**（`a10-run/check-run-2.log`）。九条空过是：拒单（这次没有拒单）、卖出成交、六种拒单原因、零量跳过各一类。检验到的是：买入成交 1、期末未成交 1、回撤大于 0 的行 2、持仓不为 0 的行 2。新回放的七个文件（四个账本、`run.json`、`summary.json`、`report.html`）与 S6 当时线上二进制（`c43ef4ee…`）的回放逐字节相同。
+- 自测（`python3 -B selftest.py`，从 `a10-run/` 的副本运行，退出 0；摘要 `a10-run/selftest/summary.txt`，76 行）：十个正例 `check.py` 都通过，重算不符 0 处；35 份改坏的证据全被指定的判据拦下；已打包的目录被拒绝（退出 2）；四份专门样本重算不符 0 处、指定的类别都检验到；14 份改坏的账本都报出不符。七次运行的日志是 `a10-run/selftest-run-1.log` 到 `-7.log`，前六次退出 1，原因见下。
+
+`selftest.py` 的改动：
+
+- 不再读 `out/` 下不入库的文件。黄金配置规范化后的指纹写成常量 `REF_SHA`（`e91018828273b42e…`），不改配置时断言算出的指纹等于它。
+- 输出目录保护：在仓库根或冻结范围（`tools/`、`cmd/`、`internal/`、`testdata/`）之下运行直接退出；已有的 `selftest/` 只在带着自测写的标记时才清掉。实测：在 `tools/acceptance` 下退出 1 并提示先复制；放着一份陌生的 `selftest/` 时退出 1、不覆盖（`a10-run/guard-probe/`）。
+- 两层：端到端跑 `check.py`（十个正例各写明应空过与应检验到的判据；35 份改坏的证据里，六份把 `paper/` 与两个回放目录里的同一份账本改成一样，八份只改报告，三份以零信号的正例为底）；重算函数层直接调用 `recalc_run`。
+- **与清单的写法有一处不同，属实施时才确定的实现细节**：四份专门样本没有沿用线上录制格式的合成数据，改为脚本自己手写 `time_mode=historical-close` 的数据集（`source=fixture`、`market=fixture-spot`）和外部信号文件，用 `bin/quay` 跑出账本。原因是代码里的两条校验：外部信号只能配 `historical-close` 的数据集（`internal/dataset/signals.go:38`）；内置策略的配置校验不允许目标仓位小于最小下单量（「买入数量小于最小下单量会被整单拒绝，该策略无法建仓」），`below_min_order` 这一类用内置策略造不出来。测试席当时也是这样造的（`test-seat/synth/`）。四份样本：零量跳过（第 4 根成交量为零，买入顺延并计 1 次，卖出照常成交）、`below_min_order`（最小下单量 2、目标 1）、`price_zero`（价格步进 100，卖价向下取到 0）、`notional_zero`（数量 1e-8、卖价 0.01，卖出名义额向下取整是 0）。
+
+过程中的问题，都如实记在这里：
+
+1. 动手之初一次误操作：把半截草稿写进了证据目录 `out/s7-a.Np2E0b/check-new-draft.py`，内容不完整。立即删除，改为直接写目标文件。
+2. 自测第 1 次运行中断在 `tamper-report-recorded-time`：改坏样本按账本里的毫秒数去找报告里的格子，而报告里是格式化过的时刻。改成先按报告的写法格式化再找。
+3. 第 2 次中断在 `tamper-report-caption`：我把标题写死成「订单（2 行）」，BASE 行情实际是 3 张订单（买、卖各成交，另有 1 张到期）。改成读出标题里的行数再加 1；`BASE_CLOSES` 的注释补上「另有 1 张到期」。
+4. 第 3、4 次在 `below-min` 样本上回放退出 2：先是 `min_order_base: 1` 触发「max_position_base: 须不小于 min_order_base」；改成最小下单量 0.005、目标 0.001 后又触发「strategy.params.long_target_base: 不得小于 min_order_base……该策略无法建仓」。由此发现 `below_min_order` 只能靠外部信号造，四份样本统一改了造法。试跑还发现两处：`source=fixture` 的数据集市场名必须是 `fixture-spot`；零成交量的 K 线我放早了一根（买入信号在第 2 分钟收盘后可用，最早能成交的是第 4 根），第一版零量样本实际没有跳过。试跑目录 `a10-run/probe-raw2/`。
+5. **`check.py` 里的一个真缺陷，自测第 5 次运行暴露**：`recalc_run` 用 `dict.fromkeys([...], [])` 建不符列表，四个账本共用同一个列表，一处不符会被记成四个账本都不符。只会多报、不会漏报，但归因是错的；线上副本那一次的核对不受影响（不符为 0）。改成各自独立的列表。
+6. 归因精确之后，两条改坏样本的期望被证明写错（之前被第 5 条掩盖）：只改 `fills.csv` 里的手续费时 `summary.json` 没动，重算的手续费合计只取决于配置与 K 线，不符只在 `fills.csv`。订正这两条期望，另加一条专改 `summary.json` 里 `total_fees` 的端到端样本与三条改摘要字段的重算层样本，摘要字段的比较也有改坏样本管着。
+7. `rejected` 正例的期望我写成「拒单 insufficient_cash 1 个」，账本里实际是 2 张（另 1 张到期），订正为 2 个。
+8. 摘要行里类别名后面的填充空格被正则一起截了进来，改成去掉首尾空白。
+
+**a11：两份 README（15:48–15:58）**。
+
+- 新建 `tools/acceptance/README.md`（122 行）：六个脚本的用途与 sha256（与文件逐一核对相符）、先复制到证据目录再运行、`run.py` 的六个阶段与各阶段的外层超时、容器限额、`result.json` 的字段、与 S6 版的差别；`check.py` 的退出码、十二节判据与四类条目；`selftest.py` 的两层与样本数；`pack.py`；证据目录里 `source/`、`accept-copy/`、`SHA256SUMS` 各是什么。按共识注明两点：`preflight.py` 的输出里有进程的命令行与宿主路径（它用 `pgrep -af` 记下残留进程的完整命令行，另记 `bin/quay` 的绝对路径、内核版本、boot ID、git 的 HEAD 与工作区状态）；`run.py` 用到宿主路径（证据目录、仓库根的 `go.mod`、模块缓存按宿主上的绝对路径挂进容器，`result.json` 的 `command` 等文件里记着这些路径）。
+- **入库时才发现的一处事实**：`preflight.py` 无条件读取脚本旁边的 `seatproxy/main.go`，而按共识入库目录里不放 Go 探针（项目仍是 13 个包），所以它与 `launch.py` 在 `tools/acceptance/` 下只能留档、不能直接运行（`launch.py` 启动真实的 `quay paper`，连 OKX）。S7 没有重新做线上验收，这样留档不影响 S7-b；README 里写明了。
+- `tools/mutation/README.md`（363 行）：目录内容表里 `mutations.py` 改为 352 个，加 `mutations-s6.json` 一行；启动器一节里必填的环境变量加上 `GOMODCACHE`，「模块缓存是空的」那句改写；新增「S7：在最终快照上重跑 378 项」一节：两个运行器各跑哪些、`mutations-s6.json` 的来源与指纹、三条订正与一条新增的定义、做法与约定。
+- **「S7 最终结论」尚未写**：它要指向 `run_all.py` 直接产出的新表与旁边的 identity 文件（产品席第四轮的要求），而那张表要等 S7-b 跑完才有。S7-b 收尾时补在该节里。届时冻结之后 `tools/` 下新增或改动的只有结果表、identity 与启动记录，以及 README 的这一节，RECORD 会列明。
+
+冻结前的状态核对（16:03）：`go build -o bin/quay ./cmd/quay` 退出 0，二进制仍是 `023303809efcd76b0a96c42ff6e1e4c8b01dd81c873f1c7ea4b2b3dd94c679a9`（与 a2 之后相同，a9–a11 没有改 Go 代码；重建前的副本留在 `out/s7-a.Np2E0b/bin-history/`）；`gofmt -l cmd internal` 无输出；`go vet ./...` 退出 0；`go list ./...` 恰为 13 个包。仓库里 `out/` 之外没有 `__pycache__` 或 `.pyc`（Python 一律带 `-B`）。
+
+**S7-a 至此全部做完（a1–a11）**。下一步 S7-b，按方案 v2.4 第四节的九项，证据目录另建 `out/s7-final.XXXXXX`。
+
+**冻结前的本地提交（16:38）**。S7-a 的全部改动（上面 a1–a11）先做一次本地提交，再开始冻结：这样冻结快照对应一个确切的提交，`source-identity.json` 里不再有未提交的路径，快照与提交的关系可以直接核对。提交号在下一条补记。只提交到本地，不推送。

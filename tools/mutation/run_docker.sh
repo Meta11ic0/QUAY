@@ -9,6 +9,9 @@
 #   - 以当前用户运行；运行器目录、源码目录（只读）、输出目录、Go 缓存按宿主上的原路径挂载，证据都落在宿主上。
 #     运行器的单实例锁是 /run/user/<uid>/quay-mutation.lock，只把这一个文件挂进容器
 #     （整个 /run/user/<uid> 里有用户总线和别的套接字，不挂）；
+#   - 宿主的 Go 模块缓存以 GOMODCACHE 给定，只读挂到容器的 /gomod 并设 GOMODCACHE=/gomod（S7 起源码依赖
+#     coder/websocket，容器不联网，没有缓存就构建不了）。只读挂载就够：缓存目录对宿主的 uid 可写，容器正是
+#     以这个 uid 运行，go 命令在 -mod=readonly 下不往缓存里写；构建缓存（GOCACHE）仍由宿主的 uid 写；
 #   - 镜像固定为 golang:1.25.14-bookworm（与宿主的 Go 同版本，自带 python3），本地没有就退出。
 #
 # 与 run_limited.sh 的两点差别（R0-2 要求写明）：
@@ -21,7 +24,10 @@
 # 子命令被杀、容器照常退出时它也为真。整容器是否被杀看退出码（137 或 143）与回执里那一项有没有留下。
 #
 # 用法与 run_limited.sh 相同，路径参数都必须是宿主上的绝对路径（不含空白）：
-#   GOCACHE=<宿主上的 Go 缓存目录> sh run_docker.sh --src <源码快照目录> --out <结果.tsv> [--only 编号,…] [--resume] [--check]
+#   GOCACHE=<宿主上的 Go 缓存目录> GOMODCACHE=<宿主上的 Go 模块缓存目录> sh run_docker.sh \
+#       --src <源码快照目录> --out <结果.tsv> [--only 编号,…] [--resume] [--check]
+# 运行器会把工作目录、日志和默认的结果文件写在脚本所在的目录下，而 tools/ 属于冻结范围：正式运行前先把
+# tools/mutation/ 整个复制到证据目录，从副本运行，收尾时再把结果表拷回（见 README「启动器」）。
 set -u
 
 runner_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
@@ -60,6 +66,11 @@ test -f "$src/go.mod" || die "--src 不是源码目录（找不到 go.mod）: $s
 test -n "${GOCACHE:-}" || die "请先设置 GOCACHE 指向宿主上的一个目录（容器内的默认缓存不落地）"
 case ${GOCACHE:-} in /*) ;; *) die "GOCACHE 必须是绝对路径: ${GOCACHE:-}" ;; esac
 test -d "$GOCACHE" || die "GOCACHE 不是目录: $GOCACHE"
+# 模块缓存同样由调用者给定（go env GOMODCACHE 的值）：容器不联网，源码的依赖只能从宿主的缓存里读。
+test -n "${GOMODCACHE:-}" || die "请先设置 GOMODCACHE 指向宿主上的 Go 模块缓存目录（go env GOMODCACHE；容器不联网，没有它构建不了）"
+case ${GOMODCACHE:-} in /*) ;; *) die "GOMODCACHE 必须是绝对路径: ${GOMODCACHE:-}" ;; esac
+test -d "$GOMODCACHE" || die "GOMODCACHE 不是目录: $GOMODCACHE"
+modcache_in_container=/gomod
 if test -n "$out"; then
     test -d "$(dirname -- "$out")" || die "--out 的目录不存在: $(dirname -- "$out")"
     launcher_record=$out.launcher.json
@@ -93,7 +104,7 @@ tools=$(docker run --rm --init --pull=never --network none --security-opt no-new
 
 # 挂载的目录都按原路径出现，结果与证据里写的是宿主路径。运行器目录可写（工作副本、日志、续跑证据都在它下面）。
 # 输出写在运行器目录之外时，它的上一级要单独挂载：否则容器里那一层是 docker 为挂载点自建的 root 目录，写不进去。
-mounts="-v $runner_dir:$runner_dir -v $src:$src:ro -v $GOCACHE:$GOCACHE -v $lock:$lock"
+mounts="-v $runner_dir:$runner_dir -v $src:$src:ro -v $GOCACHE:$GOCACHE -v $lock:$lock -v $GOMODCACHE:$modcache_in_container:ro"
 if test -n "$out"; then
     out_parent=$(CDPATH= cd -- "$(dirname -- "$out")" && pwd)
     case $out_parent in
@@ -119,7 +130,7 @@ docker run --pull=never --init --network none --cgroupns=host \
     --memory=2g --memory-swap=2g --pids-limit=128 \
     --user "$uid:$(id -g)" --cidfile "$cidfile" --workdir /tmp \
     $mounts \
-    -e HOME=/tmp -e GOPATH=/tmp/gopath -e GOCACHE="$GOCACHE" \
+    -e HOME=/tmp -e GOPATH=/tmp/gopath -e GOCACHE="$GOCACHE" -e GOMODCACHE="$modcache_in_container" \
     -e HTTP_PROXY=http://127.0.0.1:1 -e HTTPS_PROXY=http://127.0.0.1:1 -e ALL_PROXY=http://127.0.0.1:1 -e NO_PROXY= \
     -e http_proxy=http://127.0.0.1:1 -e https_proxy=http://127.0.0.1:1 -e all_proxy=http://127.0.0.1:1 -e no_proxy= \
     "$image" python3 -B "$runner_dir/run_all.py" "$@"
@@ -154,6 +165,7 @@ if test -n "$launcher_record"; then
     LR_DEFS=$(sha "$runner_dir/mutations.py") LR_IMAGE=$image LR_IMAGE_ID=$image_id LR_TOOLS=$tools \
     LR_CONTAINER=$container LR_BOOT=$(cat /proc/sys/kernel/random/boot_id) LR_START=$start_at LR_END=$end_at \
     LR_SECONDS=$((end_s - start_s)) LR_CODE=$code LR_STATE=$state LR_ARGS=$(printf '%s ' "$@") \
+    LR_MODCACHE_HOST=$GOMODCACHE LR_MODCACHE_IN=$modcache_in_container \
     python3 -I - <<'PY'
 import json
 import os
@@ -168,6 +180,7 @@ record = {
     "image": env["LR_IMAGE"],
     "image_id": env["LR_IMAGE_ID"],
     "image_tools_sha256": tools,
+    "modcache": {"host": env["LR_MODCACHE_HOST"], "in_container": env["LR_MODCACHE_IN"], "readonly": True},
     "container_id": env["LR_CONTAINER"],
     "boot_id": env["LR_BOOT"],
     "started_at": env["LR_START"],

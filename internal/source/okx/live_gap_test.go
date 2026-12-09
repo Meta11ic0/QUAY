@@ -568,14 +568,17 @@ func TestLiveQueueOverflow(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			packets := make(chan livePacket, 1)
 			overflow := make(chan struct{})
+			// 两处发溢出信号共用一个 Once：桩自己保证只关一次，被测代码的 select 走到哪个分支都不会 panic。
+			var overflowOnce sync.Once
+			signalOverflow := func() { overflowOnce.Do(func() { close(overflow) }) }
 			if initial {
 				packets <- livePacket{at: time.UnixMilli(liveBase), body: []byte(ack), kind: websocket.MessageText}
-				close(overflow)
+				signalOverflow()
 			}
 			var calls int
 			s := liveSession{in: LiveInput{Now: func() time.Time { return time.UnixMilli(liveBase) }, Timer: func(d time.Duration) clock.Timer {
 				calls++
-				close(overflow)
+				signalOverflow()
 				return observedLiveTimer{delay: d, ch: make(chan time.Time)}
 			}}}
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)

@@ -6,7 +6,8 @@
 
 | 路径 | 内容 |
 | --- | --- |
-| `mutations.py` | 当前 351 个变异的编号、分组、原串和替换串 |
+| `mutations.py` | 当前 352 个变异的编号、分组、原串和替换串（S4 收口时 351 个，S7 订正三条、新增一条，见「S7」） |
+| `mutations-s6.json` | S6 的 26 项变异定义，原样取自 `out/s64-final.ni1M5I/mutation-definitions.json`（见「S7」） |
 | `run_all.py` | 运行器（Python 3，标准库） |
 | `run_limited.sh` | 启动器之一：`systemd-run --user --scope`，进程在 systemd scope 里 |
 | `run_docker.sh` | 启动器之一：硬限额容器，用在 systemd scope 建不出硬限额的时候（见「启动器」） |
@@ -194,8 +195,8 @@ RECORD 只留下一句话说明，原始定义已丢失。下面这些条目说�
 `run_docker.sh` 的约定：
 
 - 本地须有镜像 `golang:1.25.14-bookworm`（与宿主的 Go 同版本，自带 python3）。脚本不拉取镜像，没有就退出 2。
-- 须设置 `GOCACHE`，指向宿主上的一个目录；`--src`、`--out`、`--work`、`--logs` 都必须是宿主上的绝对路径，不含空白（脚本只检查是不是绝对路径，不检查空白），上一级目录要存在。运行器目录（可写）、源码目录（只读）、输出目录、Go 缓存按原路径挂进容器，证据都落在宿主上。
-- 源码快照不能有外部依赖：容器不联网，模块缓存是空的。
+- 须设置 `GOCACHE` 与 `GOMODCACHE`，分别指向宿主上的 Go 缓存目录与 Go 模块缓存目录（后者就是 `go env GOMODCACHE` 的值）；`--src`、`--out`、`--work`、`--logs` 都必须是宿主上的绝对路径，不含空白（脚本只检查是不是绝对路径，不检查空白），上一级目录要存在。运行器目录（可写）、源码目录（只读）、输出目录、Go 缓存按原路径挂进容器，证据都落在宿主上。
+- 源码的外部依赖由宿主的 Go 模块缓存提供：`GOMODCACHE` 只读挂到容器的 `/gomod`，运行器给 go 命令加 `-mod=readonly`。容器不联网，缓存里没有的模块取不到。（S6 起源码依赖 `coder/websocket`；这两项是 S7 加的，S4 及更早的运行没有模块缓存这一步。）
 - 容器不联网（`--network none`），代理环境变量指向不可达地址；以当前用户运行；`--init` 转发信号，`--security-opt no-new-privileges`；运行器的单实例锁 `/run/user/<uid>/quay-mutation.lock` 只挂这一个文件。启动前另起一个 64 MiB 的容器取镜像内 go、compile、link、gofmt 的 sha256，证明与宿主上是同一套。
 - 每次实际运行在结果文件旁留下 `<结果>.launcher.json`：启动脚本、运行器与清单的 sha256，镜像 ID 与镜像内工具链的 sha256，容器 ID、boot ID、起止时刻（UTC）、退出码、参数与容器的最终状态。同名的记录已存在时另存，不覆盖；校验与列举模式不写记录。`identity.json` 里没有启动脚本和镜像，靠这个文件区分；同一证据目录不得混用启动器。
 - 启动器被打断（Ctrl-C 等）时，先停掉容器再读状态、写记录，退出码 130（挂断 129，TERM 143）；已经落盘的回执不受影响。
@@ -274,6 +275,43 @@ S4 搬迁导致 13 个 S3 定义的原串失效，当前清单已修订位置和
 - **S4-O20**：清单外的原因码也写 failure.json。只对 `fetchRun.fail` 等价：`fail` 的第一句 `internalized` 对同一个错误值取链上第一个 Fault，非内部错误且（用法类或原因码不在封闭清单）时换成内部错误；其后补前缀、截断的分支都保留 Kind 与 Reason，所以判定处「非内部错误」必含「原因码在清单内」。前提：fetch 的失败出口都经 `fail`（okx 与 VoyageFeed 共用），`internalized` 仍是第一句，错误链里没有实现 `As` 的类型。守着前提的用例是 `cmd/quay` 的 `TestFetchFailureMatrix/用例/090_内部错误·原因码不在封闭清单内`（去掉 `internalized` 的清单分支后它报「退出码应是 4: 3」）与 `TestFailureJSON`。任一前提变化须重新论证。
 
 边界：351 项只覆盖 S3、S4 代码的冻结快照；S5 的 VoyageFeed 适配器与 S6 的实时部分没有变异。`internalized` 没有专属变异（上面那个实验是手工做的）。
+
+## S7：在最终快照上重跑 378 项
+
+S7 不改录制、回放与引擎的行为，只补文档、帮助文字、几处测试断言和本目录的工具。结案用的是最终快照上的一次全量重跑，共 378 项，出自两个运行器：
+
+| 来源 | 条数 | 运行器 | 说明 |
+| --- | ---: | --- | --- |
+| `mutations.py` | 352 | `run_all.py`，经 `run_docker.sh` | S4 的 351 项加 S7 新增的 `S7-internalized` |
+| `mutations-s6.json` | 26 | `tools/acceptance/run.py mutate` | S6 的 26 项；`M25` 记「不适用」 |
+
+`mutations-s6.json` 是 S6 的证据运行器产出的定义文件，原样入库（sha256 `73cec37d6a5c3258fdf968abfb52f81fc7468053ec18b4ee0658a8ba83636a08`），内容与逐条的 `definition_sha256` 都没变：每条带 `id`、`title`、`path`、`old`、`new`、`source` 与 `definition_sha256`，M12、M18 另带 `original_old`、`original_new`。验收运行器从冻结快照里读它，核对条数是 26、逐条重算指纹，不对就退出。
+
+相对 S4 收口时的清单，S7 改了三条定义、加了一条：
+
+- **C10、O4、O5**：`utcSecond` 在 S6 改成了多行并支持毫秒，三条的原串跟着改到函数签名加 `t := time.UnixMilli(ms).UTC()` 这一行（`axisLabel` 里也有同样的 `t := …UTC()`，带上签名才唯一），意图不变。定义指纹随之变化；`all-results-s4.tsv` 与它的 identity 文件原样保留，记的是当时的结果。
+- **S7-internalized**（遗留清单第 20 条）：`internalized` 不把清单外原因码换成内部错误。S4-O20 之所以等价，正是因为入口有这一步。
+
+做法与「运行 S4」相同，另有三点：
+
+1. `tools/` 在冻结范围之内。先把本目录整个复制到证据目录（`<证据目录>/mutation/`），从副本运行；收尾把结果表、它旁边的 `<结果表>.checkpoint/identity.json` 与 `<结果表>.launcher.json` 拷回本目录。
+2. 源码用证据目录里的冻结快照 `<证据目录>/source`（由 `tools/acceptance/run.py freeze` 生成），不用仓库的工作区。
+3. `run_docker.sh` 与 `t36_full_output.sh` 现在必填 `GOMODCACHE`，`run_all.py` 给 go 命令加了 `-mod=readonly`（见「启动器」）。
+
+```bash
+set -eu
+export GOTOOLCHAIN=local GOMAXPROCS=2
+final=$(mktemp -d out/s7-final.XXXXXX)
+cp -a tools/mutation "$final/mutation"
+cp -p tools/acceptance/*.py "$final/"
+python3 -B "$final/run.py" freeze
+export GOMODCACHE=$(go env GOMODCACHE) GOCACHE="$PWD/$final/go-cache"
+mkdir "$PWD/$final/go-cache"
+sh "$final/mutation/run_docker.sh" --src "$PWD/$final/source" --check    # 只校验：原串恰好一次、gofmt、build、vet
+sh "$final/mutation/run_docker.sh" --src "$PWD/$final/source" --out "$PWD/$final/all-results-s7.tsv"
+```
+
+约定：一次全量、按清单顺序，`--out` 指到新的路径（入库的 `all-results-s4.tsv` 已存在，不另带 `--out` 会被拒绝）；不分段跑进同一张表，不经 `merge_results.py`。结案表给每项标明出自哪个运行器。预期之外的存活先定性，确属等价须经评审后才记等价；`timeout`、`error`、`resource` 都不算检出。
 
 ## 合并
 
